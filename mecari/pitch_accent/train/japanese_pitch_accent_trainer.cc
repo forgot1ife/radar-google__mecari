@@ -602,9 +602,17 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> PitchAccentTrainer::Train(
     ABSL_ASSIGN_OR_RETURN(
         auto optimizer,
         OptimizerFromParams(accent_trainer_spec.optimizer_params()));
+    subako_nlp::OnlineTrainer::TrainOptions train_options;
+    if (accent_trainer_spec.max_epochs() != 0) {
+      train_options.max_epochs = accent_trainer_spec.max_epochs();
+    }
+    if (accent_trainer_spec.best_tolerant_epochs() != 0) {
+      train_options.best_tolerant_epochs =
+          accent_trainer_spec.best_tolerant_epochs();
+    }
     ABSL_RETURN_IF_ERROR(online_trainer_->Train(
         optimizer.get(), mutable_feature_weights_->mutable_weight_vector(),
-        &best_accuracy));
+        &best_accuracy, train_options));
   }
 
   // Serialize feature extractor data.

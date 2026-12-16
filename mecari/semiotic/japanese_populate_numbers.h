@@ -102,7 +102,7 @@ class NumberPopulator : BaseLatticePopulator<LatticeT> {
                              return GetNativeDigitPronLong(digit, pron_type);
                            });
           }
-          if (!span.has_kanji_digit &&
+          if (pron_type != PronType::kTenji && !span.has_kanji_digit &&
               (span.digits.size() > 1 || span.digits[0] != 0)) {
             absl::InlinedVector<PronAndLexAccent, kMaxCardinalDigits> digits;
             digits.reserve(span.digits.size());

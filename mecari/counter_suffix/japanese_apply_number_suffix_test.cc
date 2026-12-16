@@ -59,10 +59,11 @@ class JapaneseApplyNumberSuffixTest : public ::testing::Test {
  protected:
   const counter_suffix::SuffixWordVerbalizerData* BuildData(
       const SuffixWordMapBuilder& map_builder,
-      const counter_suffix::fbsproto::SuffixWordVerbalizerRules& rules) {
+      const counter_suffix::fbsproto::SuffixWordVerbalizerRules& rules,
+      PronType pron_type = PronType::kProns) {
     fbb_.Finish(counter_suffix::CreateSuffixWordVerbalizerData(
         fbb_, map_builder.BuildFlatBuffer(&fbb_),
-        counter_suffix::ToFlatBuffer(&fbb_, rules, PronType::kProns).value()));
+        counter_suffix::ToFlatBuffer(&fbb_, rules, pron_type).value()));
     return flatbuffers::GetRoot<counter_suffix::SuffixWordVerbalizerData>(
         fbb_.GetBufferPointer());
   }
@@ -352,6 +353,42 @@ TEST_F(JapaneseApplyNumberSuffixTest, FractionNumPronModified) {
             "1 6/11 いち と じゅー いち ぶん の ろっ 0 6 COUNTER_SANDHI_NUM"
             " FRACTION\n"
             "キロ きろ 6 8\n");
+}
+
+TEST_F(JapaneseApplyNumberSuffixTest, TenjiExceptionRuleSufWithPron) {
+  counter_suffix::fbsproto::SuffixWordVerbalizerRules rules =
+      ParseTextProtoOrDie(R"pb(
+        exception_rule {
+          suf: "円"
+          last_digit {
+            eq: 4
+            pron { num: "よ" }
+          }
+        }
+        exception_rule {
+          suf: "串"
+          suf_with_pron { suf: "巻" pron: "まき" }
+          num {
+            eq: 1
+            pron { num: "ひと" }
+          }
+        }
+      )pb");
+  SuffixWordMapBuilder map_builder{PronType::kTenji};
+  map_builder.Add("巻", "まき", "", "", "");
+  const SuffixWordVerbalizer verbalizer(
+      BuildData(map_builder, rules, PronType::kTenji));
+  ABSL_ASSERT_OK(verbalizer.status());
+
+  Lattice lattice;
+  ABSL_ASSERT_OK(lattice.SetText("1巻"));
+  InsertNode(&lattice, 0, 1, "いち", JapaneseSemioticType::INTEGER);
+  InsertNode(&lattice, 1, 2, "まき");
+  ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+  EXPECT_EQ(lattice.DebugString(),
+            "1 いち 0 1 INTEGER\n"
+            "1 ひと 0 1 COUNTER_SANDHI_NUM INTEGER\n"
+            "巻 まき 1 2\n");
 }
 
 }  // namespace

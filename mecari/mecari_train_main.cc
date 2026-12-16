@@ -59,15 +59,21 @@ ABSL_FLAG(
     " * linear_pron_only: produces a JapaneseAnalyzerWithLinearNodeScorerData"
     " flatbuffer. Implies --ja_train_accent=false.");
 
-#define DEFINE_TRAINING_FLAGS(PREFIX, DESC_PREFIX)                     \
-  ABSL_FLAG(std::string, PREFIX##optimizer, "arow_fobos",              \
-            DESC_PREFIX "optimizer type (currently only arow_fobos)"); \
-  ABSL_FLAG(double, PREFIX##optimizer_arow_fobos_r, 0.5,               \
-            DESC_PREFIX "parameter R for FOBOS+AROW");                 \
-  ABSL_FLAG(double, PREFIX##optimizer_arow_fobos_c, 0.1,               \
-            DESC_PREFIX "parameter C for FOBOS+AROW");                 \
-  ABSL_FLAG(double, PREFIX##margin_bonus, 0.25,                        \
-            DESC_PREFIX "margin bonus for structured SVM.")
+#define DEFINE_TRAINING_FLAGS(PREFIX, DESC_PREFIX)                            \
+  ABSL_FLAG(std::string, PREFIX##optimizer, "arow_fobos",                     \
+            DESC_PREFIX "optimizer type (currently only arow_fobos)");        \
+  ABSL_FLAG(double, PREFIX##optimizer_arow_fobos_r, 0.5,                      \
+            DESC_PREFIX "parameter R for FOBOS+AROW");                        \
+  ABSL_FLAG(double, PREFIX##optimizer_arow_fobos_c, 0.1,                      \
+            DESC_PREFIX "parameter C for FOBOS+AROW");                        \
+  ABSL_FLAG(double, PREFIX##margin_bonus, 0.25,                               \
+            DESC_PREFIX "margin bonus for structured SVM.");                  \
+  ABSL_FLAG(int, PREFIX##max_epochs, 0,                                       \
+            DESC_PREFIX "maximum number of training epochs (0 for default)"); \
+  ABSL_FLAG(int, PREFIX##best_tolerant_epochs, 0,                             \
+            DESC_PREFIX                                                       \
+            "maximum consecutive epochs without test accuracy improvement "   \
+            "before early stopping (0 for default)")
 
 DEFINE_TRAINING_FLAGS(, "");
 DEFINE_TRAINING_FLAGS(ja_accent_, "Pitch accents: ");
@@ -191,6 +197,9 @@ void Run() {
   path_trainer_spec.set_skip_train(!absl::GetFlag(FLAGS_train_best_path));
   PARSE_OPTIMIZER_FLAGS(path_trainer_spec.mutable_optimizer_params(), );
   path_trainer_spec.set_margin_bonus(absl::GetFlag(FLAGS_margin_bonus));
+  path_trainer_spec.set_max_epochs(absl::GetFlag(FLAGS_max_epochs));
+  path_trainer_spec.set_best_tolerant_epochs(
+      absl::GetFlag(FLAGS_best_tolerant_epochs));
   CHECK_OK(filesystem::GetTextProto(
       absl::GetFlag(FLAGS_ja_feature_extractor_config_path),
       path_trainer_spec.mutable_japanese_feature_extractor_config()));
@@ -212,6 +221,9 @@ void Run() {
                         ja_accent_);
   accent_trainer_spec.set_margin_bonus(
       absl::GetFlag(FLAGS_ja_accent_margin_bonus));
+  accent_trainer_spec.set_max_epochs(absl::GetFlag(FLAGS_ja_accent_max_epochs));
+  accent_trainer_spec.set_best_tolerant_epochs(
+      absl::GetFlag(FLAGS_ja_accent_best_tolerant_epochs));
 
   if (output_model_type == JapaneseTrainerSpec::OUTPUT_LINEAR_PRON_ONLY) {
     accent_trainer_spec.set_skip_train(true);

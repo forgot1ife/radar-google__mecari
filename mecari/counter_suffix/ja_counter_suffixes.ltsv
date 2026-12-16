@@ -21,6 +21,7 @@ surface:kcal/h	pron:きろかろりーまいじ
 
 # Floor
 surface:階	pron:かい	category:KAI_FLOOR
+surface:階	pron:がい	category:KAI_FLOOR	canonical_pron:かい
 surface:F	pron:かい	category:KAI_FLOOR	comment: e.g. 5F (五階).
 
 # Pound as in weight and currency (same counter suffix behaviour).
@@ -35,6 +36,7 @@ surface:串	pron:くし
 surface:匙	pron:さじ
 surface:塊	pron:かたまり
 surface:山	pron:やま
+surface:巻	pron:まき
 surface:房	pron:ふさ
 surface:振	pron:ふ
 surface:掛け	pron:かけ
@@ -62,3 +64,17 @@ surface:kW・h	pron:きろわっとあわー
 
 # 盃 (variation of 杯)
 surface:盃	pron:はい	category:ハ混合
+
+# Counters with voiced 3/何 (さんぞく, さんぞー, さんげん) and handakuon 拍 (さんぱく)
+surface:足	pron:そく	category:ソ濁
+surface:足	pron:ぞく	category:ソ濁	canonical_pron:そく
+surface:艘	pron:そー	reading:そう	category:ソ濁
+surface:艘	pron:ぞー	reading:ぞう	category:ソ濁	canonical_pron:そー	canonical_reading:そう
+surface:軒	pron:けん	category:ケ濁
+surface:軒	pron:げん	category:ケ濁	canonical_pron:けん
+surface:拍	pron:はく	category:ハ半濁
+surface:拍	pron:ぱく	category:ハ半濁	canonical_pron:はく
+surface:拍	pron:ばく	category:ハ半濁	canonical_pron:はく
+# 泊 allows both よんはく (canonical) and よんぱく (sandhi, common in speech).
+surface:泊	pron:はく	category:フ半濁
+surface:泊	pron:ぱく	category:フ半濁	canonical_pron:はく

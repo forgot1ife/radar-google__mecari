@@ -549,6 +549,11 @@ bool IsValidEntry(const Token& entry,
           {"bing", "びーいんぐ"},
           {"CASCAVEL", "かすかゔぇう"},  // correct: かすかゔぇる
           {"cascavel", "かすかゔぇう"},
+          // Prefer ちゃん_1 from person_names.ltsv / Mozc over ちゃーん_1 /
+          // ちゃんぐ.
+          {"CHANG", "ちゃーん"},
+          {"chang", "ちゃーん"},
+          {"chang", "ちゃんぐ"},
           {"chole", "えこーる"},
           {"debugging", "でばっぐ"},
           {"FFFFF", "えふふぁいぶ"},
@@ -580,6 +585,11 @@ bool IsValidEntry(const Token& entry,
           {"salle", "さる"},
           {"SALT", "せーる"},
           {"specifications", "さいず"},
+          // Prefer un-elongated とれいん_2 / とれいんず_2 from en.ltsv.
+          {"TRAIN", "とれーん"},
+          {"train", "とれーん"},
+          {"TRAINS", "とれーんず"},
+          {"trains", "とれーんず"},
           {"TTT", "てぃー"},
           {"ttt", "てぃー"},
           {"tttttan", "たん"},
@@ -607,6 +617,9 @@ bool IsValidEntry(const Token& entry,
           {"駅前通", "えきまえどー"},  // causes bad tokenization of 駅前通り
           {"駅前通", "えきまえどお"},
           {"松屋町筋", "まっちゃまちすじ"},  // correct: まつやまちすじ
+          {"流水", "ながみ"},                // prefer りゅーすい from UniDic
+          {"周囲", "しゆうい"},              // prefer しゅうい from UniDic
+          {"周囲", "しゆーい"},              // prefer しゅーい from UniDic
   };
   if (kExcluded->contains({entry.surface(), concatenated_pron})) return false;
 

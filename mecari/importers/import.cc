@@ -323,7 +323,7 @@ absl::Status LoadUnidicDictionary(
   auto is_symbol = [](const Entry& w) { return w[4] == "補助記号"; };
 
   // Removes noisy entries.
-  auto is_invalid = [](const Token& token) {
+  auto is_invalid = [pron_type](const Token& token) {
     static const auto* const kInvalidSurfaces =
         new absl::flat_hash_set<absl::string_view>{{
             "00",
@@ -442,6 +442,27 @@ absl::Status LoadUnidicDictionary(
         // Discriminatory reading.
         {"聾話", "つんぼばなし"},
     }};
+    if (pron_type == PronType::kTenji) {
+      // Tenji keeps Arabic digits as Braille digits rather than English words.
+      static const auto* const kTenjiInvalidEnglishDigits =
+          new absl::flat_hash_set<
+              std::pair<absl::string_view, absl::string_view>>{{
+              {"1", "わん"},
+              {"2", "つー"},
+              {"3", "すりー"},
+              {"4", "ふぉー"},
+              {"5", "ふぁいぶ"},
+              {"6", "しっくす"},
+              {"7", "せぶん"},
+              {"8", "えーと"},
+              {"8", "えいと"},
+              {"9", "ないん"},
+          }};
+      if (kTenjiInvalidEnglishDigits->contains(
+              {token.surface(), token.pron_parts(0).pron()})) {
+        return true;
+      }
+    }
     return kInvalidSurfaces->contains(token.surface()) ||
            kInvalidSurfaceProns->contains(
                {token.surface(), token.pron_parts(0).pron()});
@@ -469,6 +490,9 @@ absl::Status LoadUnidicDictionary(
           // Not elongated in the dictionary:
           {{"むさぼり食う", "むさぼりくう"},
            pron_type == PronType::kProns ? "むさぼりくー" : "むさぼりくう"},
+          // Prefer un-elongated とれいん matching トレイン.
+          {{"TRAIN", "とれーん"}, "とれいん"},
+          {{"train", "とれーん"}, "とれいん"},
       }};
 
   absl::flat_hash_set<std::string> imported;

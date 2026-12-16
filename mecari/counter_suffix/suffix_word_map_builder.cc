@@ -230,7 +230,7 @@ absl::Status SuffixWordMapBuilder::LoadUniDicEntry(
   std::string type, canonical_pron;
   static LazyRE2 type_re = {
       "^(ハ半濁|ハ混合|ヒ半濁|ヒ混合|フ半濁|フ混合|ヘ半濁|ヘ混合|ホ半濁|"
-      "ホ混合|ワ半濁)"};
+      "ホ混合|ワ混合)"};
 
   if (surface == "歩" && unidic_type == "ホ混合") {
     // Bug in unidic 2.3.0.
@@ -444,6 +444,8 @@ absl::Status SuffixWordMapBuilder::LoadManual(absl::string_view filename) {
     absl::string_view pron;
     absl::string_view reading;
     absl::string_view category;
+    absl::string_view canonical_pron;
+    absl::string_view canonical_reading;
     for (const auto& [key, value] : ltsv) {
       if (key == "surface") {
         surface = value;
@@ -453,6 +455,10 @@ absl::Status SuffixWordMapBuilder::LoadManual(absl::string_view filename) {
         reading = value;
       } else if (key == "category") {
         category = value;
+      } else if (key == "canonical_pron") {
+        canonical_pron = value;
+      } else if (key == "canonical_reading") {
+        canonical_reading = value;
       }
     }
 
@@ -479,23 +485,42 @@ absl::Status SuffixWordMapBuilder::LoadManual(absl::string_view filename) {
           << " at " << filename << " on line " << line_num << ":\n"
           << line;
     }
+    if (!canonical_pron.empty()) {
+      ABSL_RETURN_IF_ERROR(japanese_util::ValidatePron(canonical_pron))
+          << " at " << filename << " on line " << line_num << ":\n"
+          << line;
+    }
+    if (!canonical_reading.empty()) {
+      ABSL_RETURN_IF_ERROR(japanese_util::ValidatePron(canonical_reading))
+          << " at " << filename << " on line " << line_num << ":\n"
+          << line;
+    }
 
     std::string pron_or_reading;
+    std::string canonical_pron_or_reading;
     switch (pron_type_) {
       case PronType::kProns:
         pron_or_reading = pron;
+        canonical_pron_or_reading = canonical_pron;
         break;
       case PronType::kReadings:
         pron_or_reading = !reading.empty() ? reading : pron;
+        canonical_pron_or_reading =
+            !canonical_reading.empty() ? canonical_reading : canonical_pron;
         break;
       case PronType::kTenji:
         ABSL_ASSIGN_OR_RETURN(pron_or_reading,
                               ConvertToTenjiReading(reading, pron));
+        if (!canonical_pron.empty()) {
+          ABSL_ASSIGN_OR_RETURN(
+              canonical_pron_or_reading,
+              ConvertToTenjiReading(canonical_reading, canonical_pron));
+        }
         break;
     }
 
     Add(NormalizeSurface(surface), pron_or_reading, category,
-        /*canonical_pron=*/"", /*comment=*/"manual");
+        canonical_pron_or_reading, /*comment=*/"manual");
   }
   return absl::OkStatus();
 }

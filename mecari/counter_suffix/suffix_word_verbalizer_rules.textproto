@@ -124,19 +124,33 @@ general_category_rule {
   num_pron { val: ROKU sokuon: true }
   num_pron { val: JYUU sokuon: true }
   num_pron { val: HYAKU sokuon: true }
+  num_pron { val: NANN suf: VOICE }
   num_pron { val: NANI replace: "なん" suf: VOICE }
 }
 
 ## UniDic Category Rules
 # See UniDic manual, Table 10
 
-# Examples: 泊, 分間, 分, 編
+# Examples: 発, 敗, 拍, 品 (4発=よんはつ, 4敗=よんはい, 4拍=よんはく)
 unidic_category_rule {
   category: "ハ半濁"
   category: "ヒ半濁"
+  category: "ヘ半濁"
+  num_pron { val: ICHI sokuon: true suf: DEVOICE }
+  num_pron { val: SAN suf: DEVOICE }
+  num_pron { val: ROKU sokuon: true suf: DEVOICE }
+  num_pron { val: HACHI sokuon: true suf: DEVOICE }
+  num_pron { val: JYUU sokuon: true suf: DEVOICE }
+  num_pron { val: HYAKU sokuon: true suf: DEVOICE }
+  num_pron { val: SEN suf: DEVOICE }
+  num_pron { val: NANN suf: DEVOICE }
+  num_pron { val: NANI replace: "なん" suf: DEVOICE }
+}
+
+# Examples: 分, 分間, 泊 (4分=よんぷん, 4泊=よんぱく)
+unidic_category_rule {
   category: "フ半濁"
   category: "フ混合"
-  category: "ヘ半濁"
   num_pron { val: ICHI sokuon: true suf: DEVOICE }
   num_pron { val: SAN suf: DEVOICE }
   num_pron { val: YON suf: DEVOICE }
@@ -145,6 +159,7 @@ unidic_category_rule {
   num_pron { val: JYUU sokuon: true suf: DEVOICE }
   num_pron { val: HYAKU sokuon: true suf: DEVOICE }
   num_pron { val: SEN suf: DEVOICE }
+  num_pron { val: NANN suf: DEVOICE }
   num_pron { val: NANI replace: "なん" suf: DEVOICE }
 }
 
@@ -159,6 +174,8 @@ unidic_category_rule {
   num_pron { val: HYAKU sokuon: true suf: DEVOICE }
   num_pron { val: SEN suf: DEVOICE }
   num_pron { val: MAN suf: VOICE }
+  num_pron { val: NANN suf: VOICE }
+  num_pron { val: NANI replace: "なん" suf: VOICE }
 }
 
 # Examples: 匹, 票
@@ -198,11 +215,36 @@ unidic_category_rule {
   num_pron { val: ICHI sokuon: true suf: DEVOICE }
   num_pron { val: SAN suf: DEVOICE }
   num_pron { val: ROKU sokuon: true suf: DEVOICE }
+  num_pron { val: HACHI sokuon: true suf: DEVOICE }
   num_pron { val: JYUU sokuon: true suf: DEVOICE }
   num_pron { val: HYAKU sokuon: true suf: DEVOICE }
   num_pron { val: SEN suf: DEVOICE }
   num_pron { val: MAN suf: DEVOICE }
+  num_pron { val: NANN suf: DEVOICE }
   num_pron { val: NANI replace: "なん" suf: DEVOICE }
+}
+
+# Examples: 足 (さんぞく/なんぞく), 艘 (さんぞー/なんぞー)
+unidic_category_rule {
+  category: "ソ濁"
+  num_pron { val: ICHI sokuon: true decimal_fraction_digits_count_lt: 2 }
+  num_pron { val: SAN suf: VOICE }
+  num_pron { val: HACHI sokuon: true decimal_fraction_digits_count_lt: 2 }
+  num_pron { val: JYUU sokuon: true }
+  num_pron { val: NANN suf: VOICE }
+  num_pron { val: NANI replace: "なん" suf: VOICE }
+}
+
+# Example: 軒 (さんげん/なんげん)
+unidic_category_rule {
+  category: "ケ濁"
+  num_pron { val: ICHI sokuon: true }
+  num_pron { val: SAN suf: VOICE }
+  num_pron { val: ROKU sokuon: true }
+  num_pron { val: JYUU sokuon: true }
+  num_pron { val: HYAKU sokuon: true }
+  num_pron { val: NANN suf: VOICE }
+  num_pron { val: NANI replace: "なん" suf: VOICE }
 }
 
 # Example: "本"
@@ -362,7 +404,10 @@ exception_rule {
   suf: "壺"
   suf: "山"
   suf: "差し"
-  suf: "巻"
+  suf_with_pron {
+    suf: "巻"
+    pron: "まき"
+  }
   suf: "房"
   suf: "振"
   suf: "掛け"

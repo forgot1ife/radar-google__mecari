@@ -107,16 +107,74 @@ building and running it locally with Bazel.
 
 ## Building and Testing
 
-Mecari uses [Bazel] and requires a C++20 Clang toolchain.
+Mecari uses [Bazel](8 or later, Bzlmod). Because Mecari depends on [Gloop],
+native builds enforce [Gloop's support matrix][Gloop support] at compile time:
+
+-   64-bit Linux (`x86_64` or `ARM64`, e.g., Debian 13+ or Ubuntu 24.04+)
+-   Linux kernel headers >= 6.6
+-   glibc >= 2.39
+-   Clang >= 22 with C++20 (`.bazelrc` sets `-std=c++20`, `-funsigned-char`, and
+    `-fno-exceptions`)
+-   `libc++` >= 22 (`libstdc++` is not supported)
+
+### Running Tests
+
+Inside Gloop's prebuilt Linux CI container (see
+[`.github/workflows/tests.yml`](.github/workflows/tests.yml)), Clang and a
+matching `libc++` are preconfigured automatically:
 
 ```bash
 bazel test //...
 ```
 
-Mecari is currently clang-only due to its dependency on [Gloop].
+On a host Linux machine (for example, Debian 13 where the default `clang`
+package is Clang 19), install Clang 22+ and `libc++` 22+ and configure both
+target and host builds to use them:
+
+```bash
+CC=clang-22 CXX=clang++-22 bazel test //... \
+  --cxxopt=-stdlib=libc++ --linkopt=-stdlib=libc++ \
+  --host_cxxopt=-stdlib=libc++ --host_linkopt=-stdlib=libc++
+```
+
+If the system's shared `libc++.so` is older than 22 (such as Debian 13's
+`libc++` 19 alongside LLVM 22 packages), dynamic linking against it fails. Point
+`--linkopt` and `--host_linkopt` at the LLVM 22+ library directory (`-L` and
+`-Wl,-rpath`), link `libc++` statically, or build inside the CI Docker image
+from [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
+
+The web demo test (`//mecari/web_demo:ruby_renderer_test`) runs Jasmine in
+headless Chromium and requires `chromium-headless-shell` and `node-jasmine`. To
+run only the C++ tests without those packages:
+
+```bash
+bazel test -- //... -//mecari/web_demo:ruby_renderer_test
+```
+
+### Running Binaries
+
+The Bazel Central Registry `icu` module loads ICU data (`icudt*.dat`) at runtime
+via Bazel's runfiles library. Run built binaries with `bazel run` so Bazel sets
+up the runfiles environment automatically:
+
+```bash
+bazel run --config=opt //mecari:mecari_analyze_main -- \
+  --model=/path/to/mecari_readings_pitch.bin
+```
+
+If you invoke a binary under `bazel-bin/` directly outside Bazel, ICU's runfiles
+lookup crashes with a segmentation fault unless `RUNFILES_DIR` is set to the
+binary's `.runfiles` directory:
+
+```bash
+RUNFILES_DIR=$PWD/bazel-bin/mecari/mecari_analyze_main.runfiles \
+  ./bazel-bin/mecari/mecari_analyze_main \
+  --model=/path/to/mecari_readings_pitch.bin
+```
 
 [Bazel]: https://bazel.build/
 [Gloop]: https://github.com/abseil/gloop
+[Gloop support]: https://github.com/abseil/gloop#support-policy-and-matrix
 
 ## History
 

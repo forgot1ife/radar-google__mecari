@@ -35,6 +35,11 @@ message PitchAccentTrainerSpec {
       japanese_accent_feature_extractor_config = 4;
   repeated string accent_only_training_data = 5;
   repeated string accent_only_test_data = 6;
+  // Maximum number of training epochs. If 0, uses the OnlineTrainer default.
+  int32 max_epochs = 7;
+  // Maximum number of consecutive epochs without test accuracy improvement
+  // before stopping early. If 0, uses the OnlineTrainer default.
+  int32 best_tolerant_epochs = 8;
 }
 
 message PathTrainerSpec {
@@ -42,6 +47,11 @@ message PathTrainerSpec {
   subako_nlp.OptimizerParamsProto optimizer_params = 2;
   float margin_bonus = 3;
   fbsproto.JapaneseFeatureExtractorConfig japanese_feature_extractor_config = 4;
+  // Maximum number of training epochs. If 0, uses the OnlineTrainer default.
+  int32 max_epochs = 5;
+  // Maximum number of consecutive epochs without test accuracy improvement
+  // before stopping early. If 0, uses the OnlineTrainer default.
+  int32 best_tolerant_epochs = 6;
 }
 
 message JapaneseTrainerSpec {

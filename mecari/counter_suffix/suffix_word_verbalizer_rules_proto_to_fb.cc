@@ -223,12 +223,12 @@ class Converter {
             }
           } break;
           case PronType::kTenji:
-            for (int i = 0; i < suf_with_pron.pron_size(); ++i) {
+            for (int j = 0; j < suf_with_pron.pron_size(); ++j) {
               if (suf_with_pron.reading().size() == suf_with_pron.pron_size()) {
                 ABSL_ASSIGN_OR_RETURN(
                     std::string tenji_reading,
-                    ConvertToTenjiReading(suf_with_pron.reading(i),
-                                          suf_with_pron.pron(i)));
+                    ConvertToTenjiReading(suf_with_pron.reading(j),
+                                          suf_with_pron.pron(j)));
                 mappings.push_back(CreateExceptionRuleMapping(
                     fbb_,
                     From(
@@ -238,7 +238,7 @@ class Converter {
                 mappings.push_back(CreateExceptionRuleMapping(
                     fbb_,
                     From(absl::StrCat(suf_with_pron.suf(), "\t",
-                                      suf_with_pron.pron(i))),
+                                      suf_with_pron.pron(j))),
                     i));
               }
             }

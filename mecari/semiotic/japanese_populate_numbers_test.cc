@@ -175,5 +175,15 @@ TEST(JapanesePopulateNumbersTest, TestMixedArabicKanjiDecimal) {
             "ぜろ_1 ぜろ_1 8 18 UNK DECIMAL\n");
 }
 
+TEST(JapanesePopulateNumbersTest, TenjiSkipsEnglishDigits) {
+  Lattice lattice;
+  ABSL_ASSERT_OK(lattice.SetText("1/2"));
+  PopulateNumbers(&lattice, PronType::kTenji);
+  EXPECT_EQ(lattice.DebugString(),
+            "1 いち_2 0 1 UNK INTEGER\n"
+            "2 に_1 2 3 UNK INTEGER\n"
+            "2 にー_1 2 3 UNK DIGITS\n");
+}
+
 }  // namespace
 }  // namespace mecari

@@ -275,13 +275,21 @@ absl::StatusOr<Trainer::TrainResult> Trainer::Train(
 
     float best_test_accuracy;
     {
+      const auto& path_trainer_spec = japanese_trainer_spec.path_trainer_spec();
       ABSL_ASSIGN_OR_RETURN(
           auto optimizer,
-          OptimizerFromParams(
-              japanese_trainer_spec.path_trainer_spec().optimizer_params()));
+          OptimizerFromParams(path_trainer_spec.optimizer_params()));
+      subako_nlp::OnlineTrainer::TrainOptions train_options;
+      if (path_trainer_spec.max_epochs() != 0) {
+        train_options.max_epochs = path_trainer_spec.max_epochs();
+      }
+      if (path_trainer_spec.best_tolerant_epochs() != 0) {
+        train_options.best_tolerant_epochs =
+            path_trainer_spec.best_tolerant_epochs();
+      }
       ABSL_RETURN_IF_ERROR(online_trainer_->Train(
           optimizer.get(), mutable_feature_weights_->mutable_weight_vector(),
-          &best_test_accuracy));
+          &best_test_accuracy, train_options));
     }
     subako_nlp::evaluation::AddMetric("test/trainer-best-accuracy",
                                       best_test_accuracy,
