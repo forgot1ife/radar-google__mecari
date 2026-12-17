@@ -185,4 +185,84 @@ TEST(IOTest, TextDictionaryProtoIOTest) {
               )pb"));
 }
 
+TEST(IOTest, TextDictionaryTenjiKeepsSayIu) {
+  constexpr char kSrc[] =
+      "surface:言う\tpron:いう\treading:ゆう\n"
+      "surface:言う\tpron:ゆー\treading:ゆう\n"
+      "surface:言う\tpron:ゆー\n"
+      "surface:言う\tpron:ゆー_0\treading:ゆう_0\n"
+      "surface:云う\tpron:ゆう\n"
+      "surface:いう\tpron:ゆー\treading:ゆう\n"
+      "surface:ゆう\tpron:ゆー\treading:ゆう\n"
+      "surface:言う\tpron:ゆー て\n"
+      "surface:言う\tpron:ゆー\treading:こと\n";
+
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto text_dictionary,
+                            io::LoadTextDictionaryFromFile(
+                                GetInlineFilename(kSrc), PronType::kTenji));
+  EXPECT_THAT(text_dictionary, EqualsProto<TextDictionary>(R"pb(
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "いう" }
+                }
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "いう" }
+                }
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "いう" }
+                }
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "いう" lex_accent_type: 0 }
+                }
+                entries {
+                  surface: "云う"
+                  pron_parts { pron: "いう" }
+                }
+                entries {
+                  surface: "いう"
+                  pron_parts { pron: "いう" }
+                }
+                entries {
+                  surface: "ゆう"
+                  pron_parts { pron: "ゆー" }
+                }
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "ゆー" }
+                  pron_parts { pron: "て" }
+                }
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "こと" }
+                }
+              )pb"));
+
+  // Non-Tenji modes are unchanged.
+  constexpr char kSayYuuSrc[] = "surface:言う\tpron:ゆー\treading:ゆう\n";
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const auto prons_dict,
+      io::LoadTextDictionaryFromFile(GetInlineFilename(kSayYuuSrc),
+                                     PronType::kProns));
+  EXPECT_THAT(prons_dict, EqualsProto<TextDictionary>(R"pb(
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "ゆー" }
+                  reading_parts { pron: "ゆう" }
+                }
+              )pb"));
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const auto readings_dict,
+      io::LoadTextDictionaryFromFile(GetInlineFilename(kSayYuuSrc),
+                                     PronType::kReadings));
+  EXPECT_THAT(readings_dict, EqualsProto<TextDictionary>(R"pb(
+                entries {
+                  surface: "言う"
+                  pron_parts { pron: "ゆう" }
+                }
+              )pb"));
+}
+
 }  // namespace mecari

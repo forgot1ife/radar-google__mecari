@@ -620,6 +620,20 @@ bool IsValidEntry(const Token& entry,
           {"流水", "ながみ"},                // prefer りゅーすい from UniDic
           {"周囲", "しゆうい"},              // prefer しゅうい from UniDic
           {"周囲", "しゆーい"},              // prefer しゅーい from UniDic
+          {"稲荷", "とーか"},                // prefer いなり from UniDic
+          {"稲荷", "とうか"},                // prefer いなり from UniDic
+          {"羽片", "はがた"},                // prefer うへん from UniDic
+          {"勘平", "かんぴら"},              // prefer かんぺー from UniDic
+          {"嘉平", "かびら"},                // prefer かへー from UniDic
+          {"早尾", "わさじり"},              // prefer compositional はやお
+          {"五大", "いつひろ"},              // prefer ごだい from UniDic
+          {"牛堂", "ごどー"},                // prefer compositional ぎゅーどー
+          {"牛堂", "ごどう"},                // prefer compositional ぎゅーどー
+          {"正三", "しょーそー"},            // prefer しょーざん/しょーぞー
+          {"正三", "しょうそう"},            // prefer しょーざん/しょーぞー
+          {"重慶", "しげよし"},              // prefer じゅーけー from UniDic
+          {"重慶", "たーちん"},    // Daqing misreading; prefer じゅーけー
+          {"艦娘", "かんむすめ"},  // prefer かんむす from named_ent.ltsv
   };
   if (kExcluded->contains({entry.surface(), concatenated_pron})) return false;
 

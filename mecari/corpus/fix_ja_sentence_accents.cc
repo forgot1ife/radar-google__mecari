@@ -15,6 +15,8 @@
 #include "mecari/corpus/fix_ja_sentence_accents.h"
 
 #include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +24,7 @@
 #include "absl/log/log.h"
 #include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
+#include "absl/types/span.h"
 #include "mecari/corpus.pb.h"
 #include "mecari/corpus_to_ltsv.h"
 #include "mecari/detokenizer.h"
@@ -48,67 +51,127 @@ void FixOutOfBoundsAccents(AnnotatedSentence* sentence) {
 
 namespace {
 
-bool ShiftAccentLeft(Token::PronPart* prev_part, Token::PronPart* part) {
-  if (part->accent().type() != 0) {
-    // If the accent type is 1, we may be able to shift it to the previous
-    // pron part.
-    if (part->accent().type() == 1 && !part->accent().begin_group() &&
-        prev_part != nullptr && prev_part->has_accent() &&
-        prev_part->accent().type() == 0) {
-      prev_part->mutable_accent()->set_type(LengthInMora(prev_part->pron()));
-    }
-    part->mutable_accent()->set_type(part->accent().type() - 1);
-    return true;
-  } else if (!part->accent().begin_group() && prev_part != nullptr &&
-             prev_part->has_accent()) {
-    prev_part->mutable_accent()->set_type(prev_part->accent().type());
-    return true;
-  }
-  return false;
+bool IsInvalidDownPitchMora(absl::string_view mora) {
+  return mora == "ん" || mora == "ー" || mora == "っ";
 }
 
-std::string DebugAccentsString(const Token::PronPart* prev_part,
-                               const Token::PronPart* part) {
-  std::string result;
-  if (prev_part != nullptr && prev_part->has_accent()) {
-    CHECK_OK(ToString(*prev_part, &result, kMCorpusSentenceFlags));
-    result += ' ';
+struct ShiftTarget {
+  // Earliest index in `parts` inspected while shifting the down-pitch left.
+  std::size_t first_part_index;
+  // Index in `parts` receiving the shifted down-pitch, or `std::nullopt` if no
+  // valid mora precedes it within the same accent phrase.
+  std::optional<std::size_t> part_index;
+  // 1-based down-pitch mora position within `parts[*part_index]`, or 0 when
+  // `part_index` is `std::nullopt`.
+  std::uint32_t type = 0;
+};
+
+// Finds the nearest preceding valid down-pitch mora within the same accent
+// phrase, starting from an invalid down-pitch at `parts[part_index]`.
+ShiftTarget FindShiftedAccentTarget(
+    absl::Span<Token::PronPart* const> parts, std::size_t part_index,
+    absl::Span<const absl::string_view> start_moras) {
+  std::size_t cur_index = part_index;
+  std::uint32_t cur_type = parts[part_index]->accent().type();
+  absl::Span<const absl::string_view> cur_moras = start_moras;
+  std::vector<absl::string_view> prev_moras_storage;
+
+  while (true) {
+    if (cur_type > 1) {
+      --cur_type;
+      if (!IsInvalidDownPitchMora(cur_moras[cur_type - 1])) {
+        return ShiftTarget{
+            .first_part_index = cur_index,
+            .part_index = cur_index,
+            .type = cur_type,
+        };
+      }
+      continue;
+    }
+
+    // Cannot shift past mora 1 of an accent phrase boundary or sentence start.
+    if (parts[cur_index]->accent().begin_group() || cur_index == 0) {
+      return ShiftTarget{
+          .first_part_index = cur_index,
+          .part_index = std::nullopt,
+          .type = 0,
+      };
+    }
+
+    Token::PronPart* const prev_part = parts[cur_index - 1];
+    if (!prev_part->has_accent() || prev_part->accent().type() != 0) {
+      return ShiftTarget{
+          .first_part_index = cur_index,
+          .part_index = std::nullopt,
+          .type = 0,
+      };
+    }
+
+    prev_moras_storage = SplitIntoMoras(prev_part->pron());
+    if (prev_moras_storage.empty()) {
+      return ShiftTarget{
+          .first_part_index = cur_index,
+          .part_index = std::nullopt,
+          .type = 0,
+      };
+    }
+
+    --cur_index;
+    cur_moras = prev_moras_storage;
+    cur_type = static_cast<std::uint32_t>(cur_moras.size());
+    if (!IsInvalidDownPitchMora(cur_moras[cur_type - 1])) {
+      return ShiftTarget{
+          .first_part_index = cur_index,
+          .part_index = cur_index,
+          .type = cur_type,
+      };
+    }
   }
-  CHECK_OK(ToString(*part, &result, kMCorpusSentenceFlags));
+}
+
+std::string DebugAccentsString(absl::Span<Token::PronPart* const> parts) {
+  std::string result;
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    if (i > 0) result += ' ';
+    CHECK_OK(ToString(*parts[i], &result, kMCorpusSentenceFlags));
+  }
   return result;
 }
 
 }  // namespace
 
 void FixAccentsOnInvalidMora(AnnotatedSentence* sentence) {
-  const auto maybe_fix_part = [sentence](Token::PronPart* prev_part,
-                                         Token::PronPart* part) -> bool {
-    if (!part->has_accent() || part->accent().type() == 0) return false;
-    const std::vector<absl::string_view> moras = SplitIntoMoras(part->pron());
-    const absl::string_view mora = moras[part->accent().type() - 1];
-    if (mora != "ん" && mora != "ー" && mora != "っ") return false;
-    const std::string before = DebugAccentsString(prev_part, part);
-    if (ShiftAccentLeft(prev_part, part)) {
-      const std::string after = DebugAccentsString(prev_part, part);
-      LOG(WARNING) << "Adjusted invalid down-pitch on " << mora << " ["
-                   << before << " -> " << after << "] in sentence:\n"
-                   << Detokenize(*sentence);
-      return true;
-    }
-    return false;
-  };
-
-  Token::PronPart* prev_non_empty_part = nullptr;
-  bool modified;
-  do {
-    modified = false;
-    for (auto& token : *sentence->mutable_tokens()) {
-      for (auto& part : *token.mutable_pron_parts()) {
-        if (maybe_fix_part(prev_non_empty_part, &part)) modified = true;
-        if (part.pron() != kEmptyPron) prev_non_empty_part = &part;
+  std::vector<Token::PronPart*> non_empty_parts;
+  for (auto& token : *sentence->mutable_tokens()) {
+    for (auto& part : *token.mutable_pron_parts()) {
+      if (part.pron() != kEmptyPron) {
+        non_empty_parts.push_back(&part);
       }
     }
-  } while (modified);
+  }
+
+  const absl::Span<Token::PronPart* const> parts = non_empty_parts;
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    Token::PronPart& part = *parts[i];
+    if (!part.has_accent() || part.accent().type() == 0) continue;
+    const std::vector<absl::string_view> moras = SplitIntoMoras(part.pron());
+    if (part.accent().type() > moras.size()) continue;
+    const absl::string_view mora = moras[part.accent().type() - 1];
+    if (!IsInvalidDownPitchMora(mora)) continue;
+
+    const ShiftTarget target = FindShiftedAccentTarget(parts, i, moras);
+    const absl::Span<Token::PronPart* const> affected_parts =
+        parts.subspan(target.first_part_index, i - target.first_part_index + 1);
+    const std::string before = DebugAccentsString(affected_parts);
+    part.mutable_accent()->set_type(0);
+    if (target.part_index.has_value()) {
+      parts[*target.part_index]->mutable_accent()->set_type(target.type);
+    }
+    const std::string after = DebugAccentsString(affected_parts);
+    LOG(WARNING) << "Adjusted invalid down-pitch on " << mora << " [" << before
+                 << " -> " << after << "] in sentence:\n"
+                 << Detokenize(*sentence);
+  }
 }
 
 // Ensures begin_group after silences and no accent on special prons.

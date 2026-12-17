@@ -29,7 +29,6 @@
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
-#include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -99,13 +98,6 @@ std::string UnidicKey(const Entry& w) {
 
 std::string BCCWJKey(const Entry& w) { return absl::StrCat(w[10], ",", w[11]); }
 
-void MaybeAssignLexAccentFromMozc(Token::PronPart* pron_part) {
-  static LazyRE2 accent_re = {"^[^\\|]+_(\\d+)$"};
-  int accent = 0;
-  if (RE2::PartialMatch(pron_part->pron(), *accent_re, &accent))
-    pron_part->add_lex_accent_type(accent);
-}
-
 bool IsValidPron(absl::string_view pron) {
   static const LazyRE2 valid_pron_re = {"^[\\p{Hiragana}ー]+$"};
   return RE2::PartialMatch(RemoveAccentAnnotation(pron), *valid_pron_re);
@@ -156,7 +148,13 @@ bool InitializeToken(
       if (!pron.empty()) {
         std::string tmp = std::string(pron);
         japanese_util::ToHiragana(&tmp);
-        if (FuzzyPronMatch(tmp, converted_pron)) {
+        // In Japanese Braille, 言う/云う/いう is written いう even when UniDic
+        // lists reading=ユウ, pron=ユー. Keep the いう returned by ToPron().
+        const bool is_say_iu_override =
+            (token->surface() == "いう" || token->surface() == "言う" ||
+             token->surface() == "云う") &&
+            (normalized_reading == "ゆう" || normalized_reading == "ゆー");
+        if (!is_say_iu_override && FuzzyPronMatch(tmp, converted_pron)) {
           absl::StatusOr<std::string> result =
               ConvertToTenjiReading(normalized_reading, tmp);
           CHECK_OK(result.status());
@@ -441,6 +439,17 @@ absl::Status LoadUnidicDictionary(
 
         // Discriminatory reading.
         {"聾話", "つんぼばなし"},
+
+        // Corrupted UniDic entries with dropped stem kanji (意志推量形):
+        // orth=よふ (見る/ミヨー), こふ (明く/アコー), ろふ (有る/アロー),
+        // plus archaic よふ -> ヨー (様/良い/酔う) that hijacks よふかし.
+        {"よふ", "みよー"},
+        {"よふ", "みよふ"},
+        {"よふ", "よー"},
+        {"こふ", "あこー"},
+        {"こふ", "あこふ"},
+        {"ろふ", "あろー"},
+        {"ろふ", "あろふ"},
     }};
     if (pron_type == PronType::kTenji) {
       // Tenji keeps Arabic digits as Braille digits rather than English words.

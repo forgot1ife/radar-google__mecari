@@ -31,10 +31,8 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
-#include "absl/types/source_location.h"
 #include "gloop/base/sysinfo.h"
 #include "gloop/thread/fiber/contrib/bounded_bundle/bounded_bundle.h"
 #include "gloop/util/status/ret_check.h"
@@ -374,9 +372,27 @@ void UseReadingAsPron(Token& token) {
   token.mutable_reading_parts()->Clear();
 }
 
+bool IsSayIuSurface(absl::string_view surface) {
+  return surface == "いう" || surface == "言う" || surface == "云う";
+}
+
+bool IsSayIuOrYuuPron(absl::string_view pron) {
+  return pron == "いう" || pron == "ゆう" || pron == "ゆー";
+}
+
 absl::Status CombineReadingAndPronForTenji(
     Token& token,
     const japanese_pron_aligner::PronAlignerData* pron_aligner_data) {
+  // In Japanese Braille, 言う/云う/いう is written いう rather than ゆう/ゆー.
+  if (token.pron_parts().size() == 1 && IsSayIuSurface(token.surface()) &&
+      IsSayIuOrYuuPron(token.pron_parts(0).pron()) &&
+      (token.reading_parts().empty() ||
+       (token.reading_parts().size() == 1 &&
+        IsSayIuOrYuuPron(token.reading_parts(0).pron())))) {
+    token.mutable_pron_parts(0)->set_pron("いう");
+    token.mutable_reading_parts()->Clear();
+    return absl::OkStatus();
+  }
   if (token.reading_parts().empty()) return absl::OkStatus();
   if (token.pron_parts().size() != token.reading_parts().size()) {
     return absl::OkStatus();
@@ -500,17 +516,6 @@ absl::Status SaveTextDictionaryAsLTSV(absl::string_view filename,
 
   return absl::OkStatus();
 }
-
-namespace {
-
-std::string JoinPronsWithSpace(const Token& token) {
-  return absl::StrJoin(token.pron_parts(), " ",
-                       [](std::string* out, const Token::PronPart& pron_part) {
-                         absl::StrAppend(out, pron_part.pron());
-                       });
-}
-
-}  // namespace
 
 absl::Status ConcatenateTextDictionaries(
     std::vector<absl::StatusOr<TextDictionary>> dictionaries,

@@ -631,7 +631,6 @@ cc_library(
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
-        "@abseil-cpp//absl/types:source_location",
         "@gloop//gloop/base:sysinfo",
         "@gloop//gloop/thread/fiber/contrib/bounded_bundle",
         "@gloop//gloop/util/status:ret_check",

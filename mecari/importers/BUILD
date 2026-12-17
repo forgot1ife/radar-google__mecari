@@ -47,7 +47,6 @@ cc_library(
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status",
-        "@abseil-cpp//absl/status:status_builder",
         "@abseil-cpp//absl/status:status_macros",
         "@abseil-cpp//absl/status:statusor",
         "@abseil-cpp//absl/strings",
@@ -57,6 +56,25 @@ cc_library(
         "@protobuf",
         "@re2",
         "@subako_nlp//subako_nlp/unicode:utf8_decode",
+    ],
+)
+
+cc_test(
+    name = "import_test",
+    srcs = ["import_test.cc"],
+    deps = [
+        ":import",
+        "//mecari:corpus_cc_proto",
+        "//mecari:pron_type",
+        "//mecari/pron_converter:pron_aligner_data",
+        "//mecari/pron_converter:pron_aligner_data_cc_fbs",
+        "//mecari/testing:mecari_test_main",
+        "@abseil-cpp//absl/algorithm:container",
+        "@abseil-cpp//absl/log:check",
+        "@abseil-cpp//absl/strings:string_view",
+        "@flatbuffers",
+        "@gloop//gloop/util/coding/elias_fano:coding",
+        "@gloop//gloop/util/coding/elias_fano:options",
     ],
 )
 

@@ -93,6 +93,20 @@ cc_library(
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/types:span",
+    ],
+)
+
+cc_test(
+    name = "fix_ja_sentence_accents_test",
+    srcs = ["fix_ja_sentence_accents_test.cc"],
+    deps = [
+        ":fix_ja_sentence_accents",
+        "//mecari:corpus_cc_proto",
+        "//mecari/testing:mecari_test_main",
+        "//mecari/testing:parse_text_proto",
+        "@abseil-cpp//absl/base:log_severity",
+        "@abseil-cpp//absl/log:scoped_mock_log",
     ],
 )
 
