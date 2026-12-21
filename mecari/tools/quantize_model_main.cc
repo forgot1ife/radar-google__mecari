@@ -15,13 +15,14 @@
 #include <string>
 
 #include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
 #include "absl/log/check.h"
+#include "absl/log/initialize.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/string_view.h"
 #include "flatbuffers/flatbuffer_builder.h"
-#include "gloop/base/init_google.h"
 #include "mecari/filesystem.h"
 #include "mecari/japanese_feature_extractor.lite.fbs.h"
 #include "mecari/japanese_feature_extractor_data_manip.h"
@@ -102,7 +103,8 @@ absl::Status Run(absl::string_view model_path,
 }  // namespace mecari
 
 int main(int argc, char* argv[]) {
-  InitGoogle(argv[0], &argc, &argv, true);
+  absl::ParseCommandLine(argc, argv);
+  absl::InitializeLog();
 
   const std::string model_path = absl::GetFlag(FLAGS_model);
   QCHECK(!model_path.empty()) << "--model is required";

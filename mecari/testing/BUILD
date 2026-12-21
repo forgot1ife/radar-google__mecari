@@ -25,8 +25,9 @@ cc_library(
     name = "mecari_test_main",
     srcs = ["mecari_test_main.cc"],
     deps = [
+        "@abseil-cpp//absl/flags:parse",
+        "@abseil-cpp//absl/log:initialize",
         "@abseil-cpp//absl/status:status_matchers",
-        "@gloop//gloop/base:init_google",
         "@gloop//gloop/util/task:status_matchers",
         "@google_benchmark//:benchmark",
         "@googletest//:gtest",

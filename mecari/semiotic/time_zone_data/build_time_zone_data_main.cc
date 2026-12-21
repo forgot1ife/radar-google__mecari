@@ -25,7 +25,9 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/container/inlined_vector.h"
 #include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
 #include "absl/log/check.h"
+#include "absl/log/initialize.h"
 #include "absl/status/status.h"
 #include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
@@ -38,7 +40,6 @@
 #include "flatbuffers/buffer.h"
 #include "flatbuffers/flatbuffer_builder.h"
 #include "flatbuffers/string.h"
-#include "gloop/base/init_google.h"
 #include "gloop/util/status/ret_check.h"
 #include "marisa/iostream.h"
 #include "marisa/keyset.h"
@@ -224,7 +225,8 @@ absl::Status Run() {
 }  // namespace mecari
 
 int main(int argc, char* argv[]) {
-  InitGoogle(argv[0], &argc, &argv, /*remove_flags=*/true);
+  absl::ParseCommandLine(argc, argv);
+  absl::InitializeLog();
   QCHECK_OK(mecari::Run());
   return 0;
 }

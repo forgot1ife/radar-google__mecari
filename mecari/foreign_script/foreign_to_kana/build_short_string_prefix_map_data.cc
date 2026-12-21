@@ -25,13 +25,14 @@
 #include <vector>
 
 #include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
 #include "absl/log/check.h"
+#include "absl/log/initialize.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "flatbuffers/flatbuffer_builder.h"
-#include "gloop/base/init_google.h"
 #include "gloop/util/status/ret_check.h"
 #include "mecari/filesystem.h"
 #include "mecari/foreign_script/foreign_to_kana/short_string_prefix_map.lite.fbs.h"
@@ -171,7 +172,8 @@ absl::Status BuildShortStringPrefixMapData(absl::string_view input_path,
 }  // namespace mecari::foreign_to_kana
 
 int main(int argc, char* argv[]) {
-  InitGoogle(argv[0], &argc, &argv, /*remove_flags=*/true);
+  absl::ParseCommandLine(argc, argv);
+  absl::InitializeLog();
   std::string input_path = absl::GetFlag(FLAGS_input);
   QCHECK(!input_path.empty()) << "--input is required";
   std::string output_path = absl::GetFlag(FLAGS_output);

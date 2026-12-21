@@ -30,10 +30,11 @@
 
 #include "absl/container/flat_hash_set.h"
 #include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
 #include "absl/log/check.h"
+#include "absl/log/initialize.h"
 #include "absl/log/log.h"
 #include "absl/strings/string_view.h"
-#include "gloop/base/init_google.h"
 #include "mecari/filesystem.h"
 #include "mecari/foreign_script/foreign_to_kana/foreign_to_kana.h"
 #include "mecari/foreign_script/foreign_to_kana/g2p_lattice.h"
@@ -147,7 +148,8 @@ void Run() {
 }  // namespace mecari::foreign_to_kana
 
 int main(int argc, char** argv) {
-  InitGoogle(argv[0], &argc, &argv, /*remove_flags=*/true);
+  absl::ParseCommandLine(argc, argv);
+  absl::InitializeLog();
   mecari::foreign_to_kana::Run();
   return 0;
 }

@@ -18,11 +18,12 @@
 #include <string>
 
 #include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
 #include "absl/log/check.h"
+#include "absl/log/initialize.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "flatbuffers/flatbuffer_builder.h"
-#include "gloop/base/init_google.h"
 #include "mecari/counter_suffix/suffix_word_map_builder.h"
 #include "mecari/counter_suffix/suffix_word_verbalizer.lite.fbs.h"
 #include "mecari/counter_suffix/suffix_word_verbalizer_rules.pb.h"
@@ -141,7 +142,8 @@ absl::Status Run() {
 }  // namespace mecari::counter_suffix
 
 int main(int argc, char* argv[]) {
-  InitGoogle(argv[0], &argc, &argv, /*remove_flags=*/true);
+  absl::ParseCommandLine(argc, argv);
+  absl::InitializeLog();
   CHECK_OK(mecari::counter_suffix::Run());
   return 0;
 }

@@ -217,11 +217,12 @@ cc_binary(
         "//mecari:pron_type",
         "//mecari/pron_converter:pron_aligner_data_file_loader",
         "@abseil-cpp//absl/flags:flag",
+        "@abseil-cpp//absl/flags:parse",
         "@abseil-cpp//absl/log:check",
+        "@abseil-cpp//absl/log:initialize",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
         "@flatbuffers",
-        "@gloop//gloop/base:init_google",
     ],
 )
 

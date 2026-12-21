@@ -15,18 +15,20 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "absl/flags/parse.h"
+#include "absl/log/initialize.h"
 #include "absl/status/status_matchers.h"
 #include "benchmark/benchmark.h"
-#include "gloop/base/init_google.h"
 #include "gloop/util/task/status_matchers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "protobuf-matchers/protocol-buffer-matchers.h"
 
 GTEST_API_ int main(int argc, char** argv) {
-  InitGoogleExceptChangeRootAndUser(/*usage=*/nullptr, &argc, &argv,
-                                    /*remove_flags=*/true);
+  benchmark::Initialize(&argc, argv);
   testing::InitGoogleTest(&argc, argv);
+  absl::ParseCommandLine(argc, argv);
+  absl::InitializeLog();
 
   printf("Running main() from %s\n", __FILE__);
 

@@ -19,7 +19,9 @@
 #include <vector>
 
 #include "absl/flags/flag.h"
+#include "absl/flags/parse.h"
 #include "absl/log/check.h"
+#include "absl/log/initialize.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -27,7 +29,6 @@
 #include "absl/types/span.h"
 #include "flatbuffers/buffer.h"
 #include "flatbuffers/flatbuffer_builder.h"
-#include "gloop/base/init_google.h"
 #include "gloop/util/coding/elias_fano/coding.h"
 #include "mecari/corpus.pb.h"
 #include "mecari/filesystem.h"
@@ -152,7 +153,8 @@ absl::Status Run() {
 }  // namespace mecari
 
 int main(int argc, char** argv) {
-  InitGoogle(argv[0], &argc, &argv, true);
+  absl::ParseCommandLine(argc, argv);
+  absl::InitializeLog();
   const auto status = mecari::Run();
   if (!status.ok()) {
     LOG(ERROR) << status;
