@@ -997,6 +997,56 @@ TYPED_TEST_P(JapaneseAnnotationPopulatorTest,
               "・ ∅ 1 2 UNK ANNOTATION_MATCH\n"
               "b びー 2 3 ANNOTATION_MATCH\n");
   }
+
+  // Same as above but explicit ∅ in the compound:
+  {
+    ABSL_EXPECT_OK(this->PopulateLattice("a・b", &lattice));
+    ABSL_EXPECT_OK(
+        this->BuildAnnotationPopulator(&lattice).MaybeInsertCompoundNode(
+            Span::Build(0, 0, 3), t.to_token("えー∅びー")));
+    EXPECT_EQ(lattice.DebugString(),
+              "a えー 0 1 ANNOTATION_MATCH\n"
+              "・ ∅ 1 2 UNK ANNOTATION_MATCH\n"
+              "b びー 2 3 ANNOTATION_MATCH\n");
+  }
+
+  // Standalone explicit ∅ on a * OOV node (e.g. †{}):
+  {
+    ABSL_EXPECT_OK(this->PopulateLattice("†", &lattice));
+    ABSL_EXPECT_OK(
+        this->BuildAnnotationPopulator(&lattice).MaybeInsertCompoundNode(
+            Span::Build(0, 0, 1), t.to_token("∅")));
+    EXPECT_EQ(lattice.DebugString(), "† ∅ 0 1 UNK ANNOTATION_MATCH\n");
+  }
+
+  // Trailing explicit ∅ on a * OOV node:
+  {
+    ABSL_EXPECT_OK(this->PopulateLattice("a・", &lattice));
+    ABSL_EXPECT_OK(
+        this->BuildAnnotationPopulator(&lattice).MaybeInsertCompoundNode(
+            Span::Build(0, 0, 2), t.to_token("えー∅")));
+    EXPECT_EQ(lattice.DebugString(),
+              "a えー 0 1 ANNOTATION_MATCH\n"
+              "・ ∅ 1 2 UNK ANNOTATION_MATCH\n");
+  }
+
+  // Accented compound with explicit ∅ on a * OOV node:
+  {
+    ABSL_EXPECT_OK(this->PopulateLattice("a・b", &lattice));
+    const Token accented = ParseTextProtoOrDie(R"pb(
+      pron_parts {
+        pron: "えー∅びー"
+        accent { begin_group: true type: 3 }
+      }
+    )pb");
+    ABSL_EXPECT_OK(
+        this->BuildAnnotationPopulator(&lattice).MaybeInsertCompoundNode(
+            Span::Build(0, 0, 3), t.to_token(accented)));
+    EXPECT_EQ(lattice.DebugString(),
+              "a えー 0 1 ANNOTATION_MATCH\n"
+              "・ ∅ 1 2 UNK ANNOTATION_MATCH\n"
+              "b びー 2 3 ANNOTATION_MATCH\n");
+  }
 }
 
 TYPED_TEST_P(JapaneseAnnotationPopulatorTest,

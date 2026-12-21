@@ -329,5 +329,119 @@ TEST(SerializeMcorpusLineTest, UnannotatedPron) {
   EXPECT_EQ(out, "Test\n");
 }
 
+TEST(SerializeMcorpusLineTest, MinimalExplicitSpans) {
+  const AnnotatedSentence sentence = ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "平均"
+      pron_parts { pron: "へーきん" }
+    }
+    tokens {
+      surface: "年齢"
+      pron_parts { pron: "ねんれー" }
+    }
+    tokens {
+      surface: "八十歳"
+      pron_parts { pron: "*" }
+      token_type: LITERAL
+    }
+    tokens {
+      surface: "の"
+      pron_parts { pron: "の" }
+    }
+    tokens {
+      surface: "男性"
+      pron_parts { pron: "だんせー" }
+      has_preceding_space: true
+    }
+    tokens {
+      surface: "。"
+      pron_parts { pron: "*" }
+      token_type: LITERAL
+    }
+  )pb");
+  ABSL_ASSERT_OK_AND_ASSIGN(const std::string out,
+                            SerializeMcorpusLine(sentence));
+  EXPECT_EQ(out,
+            "平均{へーきん}年齢{ねんれー}八十歳[の]{の} 男性{だんせー}。\n");
+
+  TrainingCorpus round_tripped;
+  ABSL_ASSERT_OK(
+      ParseMcorpus(out, /*add_line_summary=*/false, "", &round_tripped));
+  ASSERT_EQ(round_tripped.sentences_size(), 1);
+  EXPECT_THAT(round_tripped.sentences(0), EqualsProto(sentence));
+}
+
+TEST(SerializeMcorpusLineTest, MinimalExplicitSpansWithEmptySurfaceAndAccent) {
+  {
+    const AnnotatedSentence sentence = ParseTextProtoOrDie(R"pb(
+      tokens {
+        surface: "a"
+        pron_parts { pron: "えー" }
+      }
+      tokens {
+        surface: ""
+        pron_parts { pron: "あ" }
+        has_preceding_space: true
+      }
+      tokens {
+        surface: "b"
+        pron_parts { pron: "びー" }
+      }
+    )pb");
+    ABSL_ASSERT_OK_AND_ASSIGN(const std::string out,
+                              SerializeMcorpusLine(sentence));
+    EXPECT_EQ(out, "a{えー} []{あ}b{びー}\n");
+
+    TrainingCorpus round_tripped;
+    ABSL_ASSERT_OK(
+        ParseMcorpus(out, /*add_line_summary=*/false, "", &round_tripped));
+    ASSERT_EQ(round_tripped.sentences_size(), 1);
+    EXPECT_THAT(round_tripped.sentences(0), EqualsProto(sentence));
+  }
+
+  {
+    const AnnotatedSentence sentence = ParseTextProtoOrDie(R"pb(
+      tokens {
+        surface: "平均"
+        pron_parts {
+          pron: "へーきん"
+          accent { begin_group: true }
+        }
+      }
+      tokens {
+        surface: "八十歳"
+        pron_parts { pron: "*" }
+        token_type: LITERAL
+      }
+      tokens {
+        surface: "の"
+        pron_parts { pron: "の" }
+      }
+      tokens {
+        surface: "男性"
+        pron_parts {
+          pron: "だんせー"
+          accent { begin_group: true type: 1 }
+        }
+        has_preceding_space: true
+      }
+      tokens {
+        surface: "。"
+        pron_parts { pron: "*" }
+        token_type: LITERAL
+      }
+    )pb");
+    ABSL_ASSERT_OK_AND_ASSIGN(const std::string out,
+                              SerializeMcorpusLine(sentence));
+    EXPECT_EQ(out, "平均(^へーきん)八十歳[の]{の} 男性(^だ!んせー)。\n");
+
+    TrainingCorpus round_tripped;
+    ABSL_ASSERT_OK(
+        ParseMcorpus(out, /*add_line_summary=*/false, "", &round_tripped));
+    ASSERT_EQ(round_tripped.sentences_size(), 1);
+    EXPECT_THAT(round_tripped.sentences(0), EqualsProto(sentence));
+  }
+}
+
 }  // namespace
 }  // namespace mecari

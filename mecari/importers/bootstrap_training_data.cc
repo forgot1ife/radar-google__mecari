@@ -70,7 +70,7 @@ absl::Status MarkInvalidBoundaryTokensAsLiteral(AnnotatedSentence* sentence) {
 absl::Status MarkNumberTokensAsLiteral(AnnotatedSentence* sentence) {
   std::string sentence_string;
   std::vector<Span> token_spans;
-  token_spans.reserve(token_spans.size());
+  token_spans.reserve(sentence->tokens_size());
   {
     std::uint32_t begin = 0;
     for (const auto& token : sentence->tokens()) {
@@ -276,11 +276,12 @@ absl::Status CanonicalizeCurrencyProns(PronType pron_type,
 
 absl::Status FixNhkPron(PronType pron_type, AnnotatedSentence* sentence) {
   for (auto& token : *sentence->mutable_tokens()) {
+    if (token.pron_parts().empty()) continue;
     if (absl::StartsWith(absl::AsciiStrToUpper(token.surface()), "NHK") &&
         (absl::StartsWith(token.pron_parts(0).pron(), "えぬえいちけー") ||
          absl::StartsWith(token.pron_parts(0).pron(), "えぬえいちけい") ||
          absl::StartsWith(token.pron_parts(0).pron(), "えぬえーちけー") ||
-         absl::StartsWith(token.pron_parts(0).pron(), "えぬえいちけい"))) {
+         absl::StartsWith(token.pron_parts(0).pron(), "えぬえーちけい"))) {
       auto& part = *token.mutable_pron_parts(0);
       part.clear_lex_accent_type();
       part.mutable_pron()->replace(

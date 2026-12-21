@@ -264,6 +264,76 @@ TEST(BootstrapTrainingDataTest, FixAtoKaraHomographTest) {
               )pb"));
 }
 
+TEST(BootstrapTrainingDataTest, FixNhkPronTest) {
+  const AnnotatedSentence input = ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "NHK"
+      pron_parts { pron: "えぬえいちけー" lex_accent_type: 5 }
+    }
+    tokens {
+      surface: "NHK"
+      pron_parts { pron: "えぬえいちけい" }
+    }
+    tokens {
+      surface: "nhk"
+      pron_parts { pron: "えぬえーちけー" }
+    }
+    tokens {
+      surface: "NHKニュース"
+      pron_parts { pron: "えぬえーちけいにゅーす" }
+    }
+    tokens { surface: "NHK" }
+  )pb");
+
+  {
+    AnnotatedSentence sentence = input;
+    ABSL_ASSERT_OK(FixNhkPron(PronType::kProns, &sentence));
+    EXPECT_THAT(sentence, EqualsProto(R"pb(
+                  tokens {
+                    surface: "NHK"
+                    pron_parts { pron: "えぬえちけー" }
+                  }
+                  tokens {
+                    surface: "NHK"
+                    pron_parts { pron: "えぬえちけー" }
+                  }
+                  tokens {
+                    surface: "nhk"
+                    pron_parts { pron: "えぬえちけー" }
+                  }
+                  tokens {
+                    surface: "NHKニュース"
+                    pron_parts { pron: "えぬえちけーにゅーす" }
+                  }
+                  tokens { surface: "NHK" }
+                )pb"));
+  }
+
+  {
+    AnnotatedSentence sentence = input;
+    ABSL_ASSERT_OK(FixNhkPron(PronType::kReadings, &sentence));
+    EXPECT_THAT(sentence, EqualsProto(R"pb(
+                  tokens {
+                    surface: "NHK"
+                    pron_parts { pron: "えぬえちけい" }
+                  }
+                  tokens {
+                    surface: "NHK"
+                    pron_parts { pron: "えぬえちけい" }
+                  }
+                  tokens {
+                    surface: "nhk"
+                    pron_parts { pron: "えぬえちけい" }
+                  }
+                  tokens {
+                    surface: "NHKニュース"
+                    pron_parts { pron: "えぬえちけいにゅーす" }
+                  }
+                  tokens { surface: "NHK" }
+                )pb"));
+  }
+}
+
 TEST(BootstrapTrainingDataTest, MarkAsciiAsLiteralAsLiteralTest) {
   AnnotatedSentence sentence = ParseTextProtoOrDie(R"pb(
     tokens {

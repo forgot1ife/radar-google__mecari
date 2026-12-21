@@ -297,9 +297,11 @@ class JapaneseAnnotationPopulator {
       }
       return false;
     };
-    const auto match_empty_pron = [](NodeT* node, int* pron_consumed) -> bool {
+    const auto match_empty_pron = [](absl::string_view suffix, NodeT* node,
+                                     int& pron_consumed) -> bool {
       if (node->prons_eq(kEmptyPron) || node->prons_eq(kUnkPron)) {
-        *pron_consumed = 0;
+        pron_consumed =
+            absl::StartsWith(suffix, kEmptyPron) ? kEmptyPron.size() : 0;
         return true;
       }
       return false;
@@ -367,11 +369,11 @@ class JapaneseAnnotationPopulator {
                           pron_to_position[pron_offset].part_index,
                           pron_to_position[pron_offset].part_pron_index,
                           matched_alignments, rnode)))) ||
-                // Match nodes with empty prons implicitly.
+                // Match nodes with empty prons implicitly or via explicit ∅.
                 //
                 // For any-sil tokens, never match empty prons.
                 (!(is_any_sil || prev_any_sil) &&
-                 match_empty_pron(rnode, &pron_consumed))) {
+                 match_empty_pron(suffix, rnode, pron_consumed))) {
               const int pron_end = pron_offset + pron_consumed;
               if (node_end == size && pron_end != pron.size()) continue;
 
@@ -455,9 +457,11 @@ class JapaneseAnnotationPopulator {
             node->add_attribute(NodeT::ANY_SIL_NODE);
           } else if (node->prons_eq(kUnkPron) &&
                      absl::c_all_of(
-                         prev_nodes,
-                         [pron_end](const NodeAndPronEnd& prev_node) {
-                           return prev_node.second == pron_end;
+                         prev_nodes, [pron_end, pron_view](
+                                         const NodeAndPronEnd& prev_node) {
+                           const absl::string_view consumed = pron_view.substr(
+                               prev_node.second, pron_end - prev_node.second);
+                           return consumed.empty() || consumed == kEmptyPron;
                          })) {
             node->set_pron(kEmptyPron);
           } else if (token_has_accent && !node->prons_eq(kEmptyPron) &&

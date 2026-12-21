@@ -194,18 +194,20 @@ absl::Status ParseMcorpus(absl::string_view contents, bool add_line_summary,
 absl::Status SerializeMcorpusLine(const AnnotatedSentence& sentence,
                                   std::ostream* out) {
   mcorpus::Cst::Line line;
-  const bool has_unannotated = absl::c_any_of(sentence.tokens(), IsUnannotated);
 
   mcorpus::Cst::Token* prev = nullptr;
   for (const auto& token : sentence.tokens()) {
+    const bool prev_is_unannotated =
+        prev != nullptr &&
+        std::holds_alternative<mcorpus::Cst::TokenUnannotated>(*prev);
+    const bool explicit_span = prev_is_unannotated || token.surface().empty();
     std::string token_text;
     if (token.has_preceding_space()) {
       // If the span is explicit, attach the space to the previous unannotated
       // token, or insert one.
-      if (!IsUnannotated(token) && has_unannotated) {
+      if (!IsUnannotated(token) && explicit_span) {
         token_text = token.surface();
-        if (prev != nullptr &&
-            std::holds_alternative<mcorpus::Cst::TokenUnannotated>(*prev)) {
+        if (prev_is_unannotated) {
           std::get<mcorpus::Cst::TokenUnannotated>(*prev).text += ' ';
         } else {
           auto& space_token = line.tokens.emplace_back();
@@ -225,12 +227,10 @@ absl::Status SerializeMcorpusLine(const AnnotatedSentence& sentence,
       mcorpus_token = mcorpus::Cst::TokenUnannotated{std::move(token_text)};
     } else if (TokenHasAccent(token)) {
       mcorpus_token = mcorpus::Cst::TokenWithPronAndAccent{
-          std::move(token_text), std::move(token_pron),
-          /*explicit_span=*/has_unannotated};
+          std::move(token_text), std::move(token_pron), explicit_span};
     } else {
       mcorpus_token = mcorpus::Cst::TokenWithPron{
-          std::move(token_text), std::move(token_pron),
-          /*explicit_span=*/has_unannotated};
+          std::move(token_text), std::move(token_pron), explicit_span};
     }
     prev = &mcorpus_token;
   }

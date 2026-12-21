@@ -12,37 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// 1. Fixes elongated prons tokenization in a corpus, e.g.:
-//    ちゅ{ちゅ}うに{ーに} -> ちゅうに{ちゅーに}
-//
-// 2. Replaces visually similar non-Hiragana with Hiragana, e.g.:
+// 1. Replaces visually similar non-Hiragana with Hiragana, e.g.:
 //    ベ -> べ   (left is katakana)
+//
+// 2. Fixes yoon/elongation-starting prons tokenization in a corpus, e.g.:
+//    ちゅ{ちゅ}うに{ーに} -> ちゅうに{ちゅーに}
+//    ハツラツ{はつらつ}ぅ{ぅ} -> ハツラツぅ{はつらつぅ}
 
-#include <cstddef>
 #include <string>
-#include <utility>
-#include <vector>
 
 #include "absl/flags/flag.h"
 #include "absl/log/check.h"
-#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
-#include "absl/strings/match.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/string_view.h"
 #include "gloop/base/init_google.h"
-#include "google/protobuf/message.h"
-#include "google/protobuf/repeated_ptr_field.h"
 #include "mecari/corpus.pb.h"
 #include "mecari/corpus_format_flag.h"
-#include "mecari/corpus_to_ltsv.h"
 #include "mecari/detokenizer.h"
 #include "mecari/io.h"
-#include "mecari/japanese_mcorpus_format.h"
-#include "mecari/japanese_moras.h"
-#include "mecari/proto_util.h"
-#include "mecari/special_prons.h"
+#include "mecari/tools/fixup_corpus_prons.h"
 
 ABSL_FLAG(std::string, input, "/dev/stdin", "Input path.");
 ABSL_FLAG(std::string, input_format, "detect",
@@ -56,115 +45,21 @@ ABSL_FLAG(bool, insert_spaces, false,
 ABSL_FLAG(bool, add_line_summary, false,
           "If true, will add annotate each sentence with the "
           "source file and line number.");
-
-namespace {
-enum class CorpusFormat { LTSV, MCORPUS };
-}
+ABSL_FLAG(bool, strip_summary, false,
+          "If true, clears token summary fields (comments in mcorpus output).");
 
 namespace mecari {
 namespace {
 
-void FixNonHiraganInProns(Token* token) {
-  for (auto& part : *token->mutable_pron_parts())
-    absl::StrReplaceAll({{"ベ", "べ"}, {"ペ", "ぺ"}, {"－", "ー"}, {"―", "ー"}},
-                        part.mutable_pron());
-}
-
-void FixNonHiraganInProns(TrainingCorpus* corpus) {
-  for (auto& sentence : *corpus->mutable_sentences())
-    for (auto& token : *sentence.mutable_tokens()) FixNonHiraganInProns(&token);
-}
-
-absl::Status MergeAppendPronPart(
-    const Token::PronPart& pron_part,
-    google::protobuf::RepeatedPtrField<Token::PronPart>* new_pron_parts) {
-  auto& prev_part = *new_pron_parts->Mutable(new_pron_parts->size() - 1);
-  if (pron_part.has_accent()) {
-    if (pron_part.accent().begin_group()) {
-      return absl::InvalidArgumentError("Invalid annotation ^ー");
-    }
-    if (pron_part.accent().type() != 0) {
-      if (prev_part.accent().type() != 0) {
-        return absl::InvalidArgumentError("Multiple !");
-      } else if (!prev_part.has_accent()) {
-        return absl::InvalidArgumentError(
-            "Invalid accent annotation: Down-pitch without "
-            "phrase start");
-      }
-      prev_part.mutable_accent()->set_type(LengthInMora(prev_part.pron()) +
-                                           pron_part.accent().type());
-    }
-  }
-  prev_part.mutable_pron()->append(pron_part.pron());
-  return absl::OkStatus();
-}
-
-absl::Status MergePronsStartingWithElongation(TrainingCorpus* corpus) {
-  std::vector<int> to_delete;
-  for (auto& sentence : *corpus->mutable_sentences()) {
-    bool modified = false;
-    const auto original_sentence = sentence;
-    Token* prev = nullptr;
-    for (std::size_t i = 0; i < sentence.tokens_size(); ++i) {
-      auto& token = *sentence.mutable_tokens(i);
-      if (token.pron_parts().empty() ||
-          !absl::StartsWith(token.pron_parts(0).pron(), "ー")) {
-        prev = &token;
-        continue;
-      }
-      if (prev == nullptr) {
-        prev = &token;
-        LOG(WARNING) << "First sentence token starts with ー:\n"
-                     << SerializeMcorpusLine(sentence).value();
-        continue;
-      }
-      modified = true;
-      if (token.has_preceding_space()) *prev->mutable_surface() += ' ';
-      prev->mutable_surface()->append(token.surface());
-
-      google::protobuf::RepeatedPtrField<Token::PronPart> new_pron_parts;
-      const auto add = [&new_pron_parts,
-                        &original_sentence](auto& pron_part) -> absl::Status {
-        if (new_pron_parts.empty() || IsSpecialPron(pron_part.pron()) ||
-            IsSpecialPron(
-                new_pron_parts.Get(new_pron_parts.size() - 1).pron())) {
-          *new_pron_parts.Add() = std::move(pron_part);
-        } else {
-          ABSL_RETURN_IF_ERROR(MergeAppendPronPart(pron_part, &new_pron_parts))
-              << " after "
-              << ToString(new_pron_parts, kMCorpusSentenceFlags)
-                     .value_or(google::protobuf::Utf8Format(new_pron_parts[0]))
-              << " in:\n"
-              << SerializeMcorpusLine(original_sentence).value();
-        }
-        return absl::OkStatus();
-      };
-      for (auto& pron_part : *prev->mutable_pron_parts())
-        ABSL_RETURN_IF_ERROR(add(pron_part));
-      for (auto& pron_part : *token.mutable_pron_parts())
-        ABSL_RETURN_IF_ERROR(add(pron_part));
-      *prev->mutable_pron_parts() = std::move(new_pron_parts);
-      to_delete.push_back(i);
-    }
-    RemoveAt(sentence.mutable_tokens(), to_delete);
-    to_delete.clear();
-
-    if (modified) {
-      LOG(INFO) << "Modified sentence:\n"
-                << SerializeMcorpusLine(original_sentence).value() << "\n"
-                << SerializeMcorpusLine(sentence).value();
-    }
-  }
-  return absl::OkStatus();
-}
-
-void InsertSpaces(TrainingCorpus* corpus) {
-  for (auto& sentence : *corpus->mutable_sentences()) {
+void InsertSpaces(TrainingCorpus& corpus) {
+  for (auto& sentence : *corpus.mutable_sentences()) {
+    if (sentence.tokens().empty()) continue;
     Token* prev = sentence.mutable_tokens(0);
-    for (std::size_t i = 1; i < sentence.tokens_size(); ++i) {
+    for (int i = 1; i < sentence.tokens_size(); ++i) {
       auto& token = *sentence.mutable_tokens(i);
-      if (HasPrecedingSpace(prev->surface(), token.surface()))
+      if (HasPrecedingSpace(prev->surface(), token.surface())) {
         token.set_has_preceding_space(true);
+      }
       prev = &token;
     }
   }
@@ -189,10 +84,11 @@ absl::Status Convert(absl::string_view input_glob, CorpusFormat input_format,
     }
   }
 
-  ABSL_RETURN_IF_ERROR(MergePronsStartingWithElongation(&corpus));
-  FixNonHiraganInProns(&corpus);
+  FixNonHiraganaInProns(corpus);
+  ABSL_RETURN_IF_ERROR(MergePronsStartingWithYoon(corpus));
 
-  if (absl::GetFlag(FLAGS_insert_spaces)) InsertSpaces(&corpus);
+  if (absl::GetFlag(FLAGS_insert_spaces)) InsertSpaces(corpus);
+  if (absl::GetFlag(FLAGS_strip_summary)) StripSummaries(corpus);
 
   switch (output_format) {
     case CorpusFormat::LTSV:

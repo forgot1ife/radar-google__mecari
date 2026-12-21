@@ -13,6 +13,8 @@
 # limitations under the License.
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 package(
     default_applicable_licenses = ["//mecari:license"],
@@ -137,28 +139,53 @@ cc_binary(
     ],
 )
 
+cc_library(
+    name = "fixup_corpus_prons",
+    srcs = ["fixup_corpus_prons.cc"],
+    hdrs = ["fixup_corpus_prons.h"],
+    deps = [
+        "//mecari:corpus_cc_proto",
+        "//mecari:corpus_to_ltsv",
+        "//mecari:japanese_mcorpus_format",
+        "//mecari:japanese_moras",
+        "//mecari:japanese_util",
+        "//mecari:proto_util",
+        "//mecari:special_prons",
+        "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/status",
+        "@abseil-cpp//absl/status:status_macros",
+        "@abseil-cpp//absl/strings",
+        "@protobuf",
+    ],
+)
+
+cc_test(
+    name = "fixup_corpus_prons_test",
+    srcs = ["fixup_corpus_prons_test.cc"],
+    deps = [
+        ":fixup_corpus_prons",
+        "//mecari:corpus_cc_proto",
+        "//mecari/testing:mecari_test_main",
+        "//mecari/testing:parse_text_proto",
+        "@abseil-cpp//absl/status",
+    ],
+)
+
 cc_binary(
     name = "fixup_corpus_prons_main",
     srcs = ["fixup_corpus_prons_main.cc"],
     deps = [
+        ":fixup_corpus_prons",
         "//mecari:corpus_cc_proto",
         "//mecari:corpus_format_flag",
-        "//mecari:corpus_to_ltsv",
         "//mecari:detokenizer",
         "//mecari:io",
-        "//mecari:japanese_mcorpus_format",
-        "//mecari:japanese_moras",
-        "//mecari:proto_util",
-        "//mecari:special_prons",
         "@abseil-cpp//absl/flags:flag",
-        "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:check",
         "@abseil-cpp//absl/status",
         "@abseil-cpp//absl/status:status_macros",
-        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/strings:string_view",
         "@gloop//gloop/base:init_google",
-        "@protobuf",
-        "@protobuf//:protobuf_lite",
     ],
 )
 
