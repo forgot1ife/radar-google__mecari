@@ -613,12 +613,13 @@ PruneWeights(float keep_ratio, const subako_nlp::FeatureIndexerData* data,
       out_weights));
 
   // Build `FeatureIndexerData` flatbuffer.
-  return subako_nlp::CreateFeatureIndexerData(
-      fbb, subako_nlp::BuildFeatureKeysData(out_keys, &fbb),
-      subako_nlp::FeatureWeightsData::FeatureWeightsFloats,
+  const auto fb_keys = subako_nlp::BuildFeatureKeysData(out_keys, &fbb);
+  const auto fb_weights =
       subako_nlp::CreateFeatureWeightsFloats(fbb, fbb.CreateVector(out_weights))
-          .Union(),
-      data->hash_fn());
+          .Union();
+  return subako_nlp::CreateFeatureIndexerData(
+      fbb, fb_keys, subako_nlp::FeatureWeightsData::FeatureWeightsFloats,
+      fb_weights, data->hash_fn());
 }
 
 }  // namespace

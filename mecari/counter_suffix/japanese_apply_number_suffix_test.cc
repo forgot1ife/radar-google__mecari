@@ -61,9 +61,11 @@ class JapaneseApplyNumberSuffixTest : public ::testing::Test {
       const SuffixWordMapBuilder& map_builder,
       const counter_suffix::fbsproto::SuffixWordVerbalizerRules& rules,
       PronType pron_type = PronType::kProns) {
-    fbb_.Finish(counter_suffix::CreateSuffixWordVerbalizerData(
-        fbb_, map_builder.BuildFlatBuffer(&fbb_),
-        counter_suffix::ToFlatBuffer(&fbb_, rules, pron_type).value()));
+    const auto fb_map = map_builder.BuildFlatBuffer(&fbb_);
+    const auto fb_rules =
+        counter_suffix::ToFlatBuffer(&fbb_, rules, pron_type).value();
+    fbb_.Finish(
+        counter_suffix::CreateSuffixWordVerbalizerData(fbb_, fb_map, fb_rules));
     return flatbuffers::GetRoot<counter_suffix::SuffixWordVerbalizerData>(
         fbb_.GetBufferPointer());
   }

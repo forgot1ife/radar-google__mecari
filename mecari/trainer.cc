@@ -406,21 +406,25 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> Trainer::BuildModelData(
                         BuildNestedJapaneseLatticePopulatorDataFromTrainerSpec(
                             dictionary_fbb, japanese_trainer_spec_, fbb));
   switch (japanese_trainer_spec_.output_model_type()) {
-    case JapaneseTrainerSpec::OUTPUT_LINEAR:
+    case JapaneseTrainerSpec::OUTPUT_LINEAR: {
+      const auto node_scorer_offset =
+          train_result.node_scorer.has_value()
+              ? CreateVectorFromFlatBufferBuilder(*train_result.node_scorer,
+                                                  &fbb)
+              : CreateVectorFromVector(initial_model_data_->node_scorer(),
+                                       &fbb);
+      const auto accent_scorer_offset =
+          train_result.accent_scorer.has_value()
+              ? CreateVectorFromFlatBufferBuilder(*train_result.accent_scorer,
+                                                  &fbb)
+              : CreateVectorFromVector(initial_model_data_->accent_scorer(),
+                                       &fbb);
       FinishJapaneseAnalyzerWithLinearNodeAndAccentScorerDataBuffer(
           fbb, CreateJapaneseAnalyzerWithLinearNodeAndAccentScorerData(
-                   fbb, lattice_populator_offset,
-                   train_result.node_scorer.has_value()
-                       ? CreateVectorFromFlatBufferBuilder(
-                             *train_result.node_scorer, &fbb)
-                       : CreateVectorFromVector(
-                             initial_model_data_->node_scorer(), &fbb),
-                   train_result.accent_scorer.has_value()
-                       ? CreateVectorFromFlatBufferBuilder(
-                             *train_result.accent_scorer, &fbb)
-                       : CreateVectorFromVector(
-                             initial_model_data_->accent_scorer(), &fbb)));
+                   fbb, lattice_populator_offset, node_scorer_offset,
+                   accent_scorer_offset));
       break;
+    }
     case JapaneseTrainerSpec::OUTPUT_LINEAR_PRON_ONLY:
       FinishJapaneseAnalyzerWithLinearNodeScorerDataBuffer(
           fbb, CreateJapaneseAnalyzerWithLinearNodeScorerData(
@@ -927,13 +931,14 @@ absl::Status Trainer::RunTrainPipeline(
       BuildNestedJapaneseLatticePopulatorDataFromTrainerSpec(
           dictionary_fbb, japanese_trainer_spec, initial_fbb));
 
+  const auto node_scorer_offset =
+      CreateVectorFromFlatBufferBuilder(ja_feature_extractor_fbb, &initial_fbb);
+  const auto accent_scorer_offset = CreateVectorFromFlatBufferBuilder(
+      ja_accent_feature_extractor_fbb, &initial_fbb);
   const auto initial_model_offset =
       CreateJapaneseAnalyzerWithLinearNodeAndAccentScorerData(
-          initial_fbb, ja_lattice_populator_offset,
-          CreateVectorFromFlatBufferBuilder(ja_feature_extractor_fbb,
-                                            &initial_fbb),
-          CreateVectorFromFlatBufferBuilder(ja_accent_feature_extractor_fbb,
-                                            &initial_fbb));
+          initial_fbb, ja_lattice_populator_offset, node_scorer_offset,
+          accent_scorer_offset);
   FinishJapaneseAnalyzerWithLinearNodeAndAccentScorerDataBuffer(
       initial_fbb, initial_model_offset);
   const auto* initial_model_data =

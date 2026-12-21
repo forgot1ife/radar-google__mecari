@@ -55,13 +55,15 @@ class Converter {
 
  private:
   Offset<NumTextMatcher> From(const fbsproto::NumTextMatcher& proto) {
-    return CreateNumTextMatcher(fbb_, SortedFrom(proto.eq()),
-                                From(proto.pron()));
+    const auto eq = SortedFrom(proto.eq());
+    const auto pron = From(proto.pron());
+    return CreateNumTextMatcher(fbb_, eq, pron);
   }
 
   Offset<LastDigitMatcher> From(const fbsproto::LastDigitMatcher& proto) {
-    return CreateLastDigitMatcher(fbb_, ToUint8(proto.eq()),
-                                  From(proto.pron()));
+    const auto eq = ToUint8(proto.eq());
+    const auto pron = From(proto.pron());
+    return CreateLastDigitMatcher(fbb_, eq, pron);
   }
 
   absl::Status ValidateNumberMatcher(const fbsproto::NumberMatcher& proto) {
@@ -82,13 +84,16 @@ class Converter {
   }
 
   Offset<NumberMatcher> From(const fbsproto::NumberMatcher& proto) {
-    return CreateNumberMatcher(fbb_, From(proto.code_point_before()),
-                               ToUint8(proto.eq()), From(proto.pron()));
+    const auto code_point_before = From(proto.code_point_before());
+    const auto eq = ToUint8(proto.eq());
+    const auto pron = From(proto.pron());
+    return CreateNumberMatcher(fbb_, code_point_before, eq, pron);
   }
 
   Offset<PronReplacements> From(const fbsproto::PronReplacements& proto) {
-    return CreatePronReplacements(fbb_, From(proto.num()), From(proto.suf()),
-                                  proto.preserve());
+    const auto num = From(proto.num());
+    const auto suf = From(proto.suf());
+    return CreatePronReplacements(fbb_, num, suf, proto.preserve());
   }
 
   Offset<DefaultMatcher> From(const fbsproto::DefaultMatcher& proto) {
@@ -104,11 +109,12 @@ class Converter {
             !proto.suf_replace().empty()))
         << google::protobuf::Utf8Format(proto);
     CHECK_LE(proto.decimal_fraction_digits_count_lt(), 0xff);
+    const auto replace = From(proto.replace());
+    const auto suf_replace = From(proto.suf_replace());
     return CreateNumPronSuffixMatcher(
-        fbb_, static_cast<NumPronSuffix>(proto.val()), proto.sokuon(),
-        From(proto.replace()),
-        static_cast<CounterSuffixModificationType>(proto.suf()),
-        From(proto.suf_replace()), proto.decimal_fraction_digits_count_lt());
+        fbb_, static_cast<NumPronSuffix>(proto.val()), proto.sokuon(), replace,
+        static_cast<CounterSuffixModificationType>(proto.suf()), suf_replace,
+        proto.decimal_fraction_digits_count_lt());
   }
 
   template <typename T>
@@ -125,10 +131,14 @@ class Converter {
       const fbsproto::SuffixWordVerbalizerRules::ExceptionRule& proto) {
     CHECK_OK(ValidateNumberMatchers(proto.num()))
         << google::protobuf::Utf8Format(proto);
-    return CreateExceptionRuleValue(
-        fbb_, SortedFrom(proto.code_point_before_ne()), From(proto.num()),
-        From(proto.last_digit()), From(proto.num_text()),
-        proto.has_otherwise() ? From(proto.otherwise()) : 0);
+    const auto code_point_before_ne = SortedFrom(proto.code_point_before_ne());
+    const auto num = From(proto.num());
+    const auto last_digit = From(proto.last_digit());
+    const auto num_text = From(proto.num_text());
+    const Offset<DefaultMatcher> otherwise =
+        proto.has_otherwise() ? From(proto.otherwise()) : 0;
+    return CreateExceptionRuleValue(fbb_, code_point_before_ne, num, last_digit,
+                                    num_text, otherwise);
   }
 
   Offset<UniDicCategoryRuleValue> From(

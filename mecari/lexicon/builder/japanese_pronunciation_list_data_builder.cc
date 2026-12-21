@@ -92,11 +92,13 @@ absl::StatusOr<std::string> EncodePronuciationEntriesValue(
 absl::StatusOr<flatbuffers::Offset<JapanesePronunciationListDataFb>>
 JapanesePronunciationListDataBuilderResult::ToFlatBuffer(
     flatbuffers::FlatBufferBuilder& fbb) const {
-  return CreateJapanesePronunciationListDataFb(
-      fbb, trie_data_.ToFlatBuffer(fbb),
+  const auto fb_trie = trie_data_.ToFlatBuffer(fbb);
+  const auto fb_spelling_to_trie_index =
       subako_nlp::hamlex::BuildShrunkArrayFlatBuffer(
           fbb,
-          absl::MakeConstSpan(spelling_to_trie_index_.data(), num_spellings_)));
+          absl::MakeConstSpan(spelling_to_trie_index_.data(), num_spellings_));
+  return CreateJapanesePronunciationListDataFb(fbb, fb_trie,
+                                               fb_spelling_to_trie_index);
 }
 
 void JapanesePronunciationListDataBuilder::Add(

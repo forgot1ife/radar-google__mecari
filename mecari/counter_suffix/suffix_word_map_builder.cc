@@ -37,6 +37,7 @@
 #include "absl/types/span.h"
 #include "flatbuffers/buffer.h"
 #include "flatbuffers/flatbuffer_builder.h"
+#include "flatbuffers/string.h"
 #include "gloop/util/csv/parser.h"
 #include "gloop/util/gtl/value_or_die.h"
 #include "gloop/util/status/ret_check.h"
@@ -97,17 +98,21 @@ class FlatBufferGenerator {
 
     // Use sorted entries for output determinism.
     for (const auto& [pron, entry_info] : SortedMapEntries(pron_entries)) {
-      words.push_back(CreateSuffixWordMapWord(
-          fbb_, fbb_.CreateSharedString(pron),
+      const auto fb_pron = fbb_.CreateSharedString(pron);
+      const flatbuffers::Offset<flatbuffers::String> fb_type =
           entry_info->type.empty() ? 0
-                                   : fbb_.CreateSharedString(entry_info->type),
+                                   : fbb_.CreateSharedString(entry_info->type);
+      const flatbuffers::Offset<flatbuffers::String> fb_canonical_pron =
           entry_info->canonical_pron.empty()
               ? 0
-              : fbb_.CreateSharedString(entry_info->canonical_pron)));
+              : fbb_.CreateSharedString(entry_info->canonical_pron);
+      words.push_back(
+          CreateSuffixWordMapWord(fbb_, fb_pron, fb_type, fb_canonical_pron));
     }
-    return CreateSuffixWordMapEntry(
-        fbb_, fbb_.CreateSharedString(surface.data(), surface.size()),
-        fbb_.CreateVectorOfSortedTables(&words));
+    const auto fb_surface =
+        fbb_.CreateSharedString(surface.data(), surface.size());
+    const auto fb_words = fbb_.CreateVectorOfSortedTables(&words);
+    return CreateSuffixWordMapEntry(fbb_, fb_surface, fb_words);
   }
 
  private:
