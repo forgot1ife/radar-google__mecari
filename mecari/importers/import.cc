@@ -434,6 +434,9 @@ absl::Status LoadUnidicDictionary(
         // We prefer the えぬえちけー pron for NHK
         {"NHK", "えぬえいちけー"},
 
+        // Drop UniDic letter-sequence reading for NISA (read as にーさ).
+        {"NISA", "えぬあいえすえー"},
+
         // Prefer separate "." and "com" for consistent segmentation.
         {".com", "どっとこむ"},
 

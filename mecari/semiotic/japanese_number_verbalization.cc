@@ -269,10 +269,12 @@ bool VerbalizeFactor(
     add_part(pron_type != PronType::kReadings ? kHundreds[digit - 1]
                                               : kHundredsReadings[digit - 1]);
   } else if (factor == 3) {
-    // Verbalize 1 as いっせん only if the next 3 digits are 0.
-    if (digit == 1 && (digits.size() <= digit_i + 4 ||
-                       !(digits[digit_i + 1] == 0 && digits[digit_i + 2] == 0 &&
-                         digits[digit_i + 3] == 0))) {
+    // Verbalize 1 as いっせん if the next 3 digits are 0, except for standalone
+    // 1000 (no higher non-zero digits and no higher 4-digit unit following).
+    if (digit == 1 &&
+        ((prev_nonzero_factor == -1 && digits.size() <= digit_i + 4) ||
+         !(digits[digit_i + 1] == 0 && digits[digit_i + 2] == 0 &&
+           digits[digit_i + 3] == 0))) {
       add_part(kThousand);  // Use せん instead of いっせん.
     } else {
       add_part(pron_type != PronType::kReadings

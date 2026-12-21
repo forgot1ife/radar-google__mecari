@@ -129,12 +129,12 @@ TEST_P(ArabicCardinalTest, Readings) {
               ElementsAre("にせん", "じゅう", "さん"));
   EXPECT_THAT(CardinalReadings("10000"), ElementsAre("いち", "まん"));
   EXPECT_THAT(CardinalReadings("12000"), ElementsAre("いち", "まん", "にせん"));
-  EXPECT_THAT(CardinalReadings("21000"), ElementsAre("に", "まん", "せん"));
+  EXPECT_THAT(CardinalReadings("21000"), ElementsAre("に", "まん", "いっせん"));
   EXPECT_THAT(CardinalReadings("100000"), ElementsAre("じゅー", "まん"));
   EXPECT_THAT(CardinalReadings("100100"),
               ElementsAre("じゅー", "まん", "ひゃく"));
   EXPECT_THAT(CardinalReadings("101000"),
-              ElementsAre("じゅー", "まん", "せん"));
+              ElementsAre("じゅー", "まん", "いっせん"));
   EXPECT_THAT(CardinalReadings("1000000"), ElementsAre("ひゃく", "まん"));
   EXPECT_THAT(CardinalReadings("2000000"), ElementsAre("にひゃく", "まん"));
   EXPECT_THAT(CardinalReadings("10000000"), ElementsAre("いっせん", "まん"));
@@ -187,6 +187,23 @@ TEST_P(ArabicCardinalTest, Readings) {
 }
 
 TEST_P(ArabicCardinalTest, SenIssen) {
+  EXPECT_THAT(CardinalReadings("1000"), ElementsAre("せん"));
+  EXPECT_THAT(CardinalReadings("1500"), ElementsAre("せん", "ごひゃく"));
+  EXPECT_THAT(CardinalReadings("11000"),
+              ElementsAre("いち", "まん", "いっせん"));
+  EXPECT_THAT(CardinalReadings("21000"), ElementsAre("に", "まん", "いっせん"));
+  EXPECT_THAT(CardinalReadings("21001"),
+              ElementsAre("に", "まん", "せん", "いち"));
+  EXPECT_THAT(CardinalReadings("21010"),
+              ElementsAre("に", "まん", "せん", "じゅー"));
+  EXPECT_THAT(CardinalReadings("21500"),
+              ElementsAre("に", "まん", "せん", "ごひゃく"));
+  EXPECT_THAT(CardinalReadings("121000"),
+              ElementsAre("じゅー", "に", "まん", "いっせん"));
+  EXPECT_THAT(CardinalReadings("121500"),
+              ElementsAre("じゅー", "に", "まん", "せん", "ごひゃく"));
+  EXPECT_THAT(CardinalReadings("100001000"),
+              ElementsAre("いち", "おく", "いっせん"));
   EXPECT_THAT(CardinalReadings("10000000"), ElementsAre("いっせん", "まん"));
   EXPECT_THAT(CardinalReadings("10000001"),
               ElementsAre("いっせん", "まん", "いち"));
@@ -195,7 +212,9 @@ TEST_P(ArabicCardinalTest, SenIssen) {
   EXPECT_THAT(CardinalReadings("10000100"),
               ElementsAre("いっせん", "まん", "ひゃく"));
   EXPECT_THAT(CardinalReadings("10001000"),
-              ElementsAre("いっせん", "まん", "せん"));
+              ElementsAre("いっせん", "まん", "いっせん"));
+  EXPECT_THAT(CardinalReadings("10001500"),
+              ElementsAre("いっせん", "まん", "せん", "ごひゃく"));
   EXPECT_THAT(CardinalReadings("10010000"),
               ElementsAre("せん", "いち", "まん"));
   EXPECT_THAT(CardinalReadings("10100000"),
@@ -213,7 +232,9 @@ TEST_P(ArabicCardinalTest, SenIssen) {
   EXPECT_THAT(CardinalReadings("100000000100"),
               ElementsAre("いっせん", "おく", "ひゃく"));
   EXPECT_THAT(CardinalReadings("100000001000"),
-              ElementsAre("いっせん", "おく", "せん"));
+              ElementsAre("いっせん", "おく", "いっせん"));
+  EXPECT_THAT(CardinalReadings("100000001500"),
+              ElementsAre("いっせん", "おく", "せん", "ごひゃく"));
   EXPECT_THAT(CardinalReadings("100000010000"),
               ElementsAre("いっせん", "おく", "いち", "まん"));
   EXPECT_THAT(CardinalReadings("100000100000"),
@@ -394,6 +415,14 @@ TEST(JaaneseUtilTest, ParseMixedKanjiCardinal_Invalid) {
 TEST(JapaneseUtilTest, HundredTeen_b143533097) {
   EXPECT_EQ(ParseMixedKanjiCardinalStr("百十九"), "119");
   EXPECT_EQ(ParseMixedKanjiCardinalStr("百十一"), "111");
+}
+
+TEST(JapaneseUtilTest, MixedKanjiThousandsIssen) {
+  EXPECT_THAT(Readings(VerbalizeMixedKanjiCardinal("121千", PronType::kProns)),
+              IsOkAndHolds(ElementsAre("じゅー", "に", "まん", "いっせん")));
+  EXPECT_THAT(
+      Readings(VerbalizeMixedKanjiCardinal("121千", PronType::kReadings)),
+      IsOkAndHolds(ElementsAre("じゅう", "に", "まん", "いっせん")));
 }
 
 class ArabicDecimalTest : public testing::TestWithParam<bool> {
