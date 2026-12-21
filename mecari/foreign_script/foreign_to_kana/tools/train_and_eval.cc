@@ -62,7 +62,7 @@
 #include "subako_nlp/structured_perceptron/feature_indexer.lite.fbs.h"
 #include "subako_nlp/structured_perceptron/feature_indexer_build.h"
 #include "subako_nlp/structured_perceptron/feature_indexer_quantize.h"
-#include "subako_nlp/structured_perceptron/mutable_feature_indexer.h"
+#include "subako_nlp/structured_perceptron/mutable_feature_weights.h"
 #include "subako_nlp/structured_perceptron/trainer/arow_fobos_optimizer.h"
 #include "subako_nlp/structured_perceptron/trainer/instance.h"
 #include "subako_nlp/structured_perceptron/trainer/online_trainer.h"
@@ -708,14 +708,14 @@ absl::StatusOr<TrainingResult> RunTrainingAndEval(
   G2PFeatureExtractor feature_extractor;
   const uint32_t num_graphemes = vocabulary.num_spellings();
 
-  subako_nlp::MutableFeatureIndexer initial_fi(
+  subako_nlp::ConcurrentFeatureCollector collector(
       subako_nlp::FeatureIndexerHashFunction::FARMHASH32);
 
-  std::vector<subako_nlp::IndexedFloatFeature::IndexType> grapheme_edge_ids;
-  EdgeScorer::PrecomputeGraphemeEdgeFeatureIds(initial_fi, num_graphemes,
-                                               grapheme_edge_ids);
-
-  subako_nlp::ConcurrentFeatureCollector collector(std::move(initial_fi));
+  std::vector<subako_nlp::IndexedFloatFeature::IndexType>
+      grapheme_edge_feature_ids;
+  EdgeScorer::PrecomputeGraphemeEdgeFeatureIds(collector, num_graphemes,
+                                               grapheme_edge_feature_ids);
+  collector.Flush();
 
   LOG(INFO) << "Building training instances...";
   OnlineTrainer trainer;
@@ -724,7 +724,7 @@ absl::StatusOr<TrainingResult> RunTrainingAndEval(
   SharedG2PInstanceData shared_data{
       .vocabulary_size = num_graphemes,
       .margin_bonus = options.margin_bonus,
-      .grapheme_edge_feature_ids = grapheme_edge_ids,
+      .grapheme_edge_feature_ids = {},
   };
 
   std::vector<std::unique_ptr<G2PInstance>> instances(train_pairs.size());
@@ -808,42 +808,42 @@ absl::StatusOr<TrainingResult> RunTrainingAndEval(
     }
   }
 
-  LOG(INFO) << "Converting feature collector to mutable feature indexer...";
+  LOG(INFO) << "Converting feature collector to mutable feature weights...";
   ABSL_ASSIGN_OR_RETURN(
-      std::unique_ptr<subako_nlp::MutableFeatureIndexer> mutable_fi_ptr,
-      std::move(collector).ToMutableFeatureIndexer());
-  subako_nlp::MutableFeatureIndexer& mutable_fi = *mutable_fi_ptr;
+      std::unique_ptr<subako_nlp::MutableFeatureWeights> mutable_weights_ptr,
+      std::move(collector).ToMutableFeatureWeights());
+  subako_nlp::MutableFeatureWeights& mutable_weights = *mutable_weights_ptr;
 
-  // Repopulate feature vectors with the final feature indexer.
+  // Repopulate feature vectors with the final feature weights.
   LOG(INFO) << "Repopulating features...";
   size_t num_train_instances = instances.size();
   size_t num_test_instances = test_instances.size();
   {
-    // We can safely repopulate the features in parallel because we've already
-    // collected all the feature fingerprints, so `mutable_fi` won't be changed.
+    // `MutableFeatureWeights::idFromFingerprint()` is thread-safe, so we can
+    // repopulate features in parallel.
     thread::BoundedBundle bundle(NumCPUs());
     for (auto& instance : instances) {
       if (instance == nullptr) {
         --num_train_instances;
         continue;
       }
-      bundle.Add(
-          [&] { instance->RepopulateFeatures(feature_extractor, mutable_fi); });
+      bundle.Add([&] {
+        instance->RepopulateFeatures(feature_extractor, mutable_weights);
+      });
     }
     for (auto& instance : test_instances) {
       if (instance == nullptr) {
         --num_test_instances;
         continue;
       }
-      bundle.Add(
-          [&] { instance->RepopulateFeatures(feature_extractor, mutable_fi); });
+      bundle.Add([&] {
+        instance->RepopulateFeatures(feature_extractor, mutable_weights);
+      });
     }
     bundle.JoinAll();
   }
 
-  std::vector<subako_nlp::IndexedFloatFeature::IndexType>
-      grapheme_edge_feature_ids;
-  EdgeScorer::PrecomputeGraphemeEdgeFeatureIds(mutable_fi, num_graphemes,
+  EdgeScorer::PrecomputeGraphemeEdgeFeatureIds(mutable_weights, num_graphemes,
                                                grapheme_edge_feature_ids);
   shared_data.grapheme_edge_feature_ids = grapheme_edge_feature_ids;
 
@@ -872,13 +872,13 @@ absl::StatusOr<TrainingResult> RunTrainingAndEval(
           subako_nlp::ArowFobosOptimizerParams{options.arow, options.fobos}));
 
   ABSL_RETURN_IF_ERROR(
-      trainer.Train(optimizer.get(), mutable_fi.mutable_weight_vector()));
+      trainer.Train(optimizer.get(), mutable_weights.mutable_weight_vector()));
 
   LOG(INFO) << "Converting weights to the final format...";
   flatbuffers::FlatBufferBuilder fi_fbb;
   ABSL_ASSIGN_OR_RETURN(
       flatbuffers::Offset<subako_nlp::FeatureIndexerData> fi_offset,
-      mutable_fi.Save(&fi_fbb));
+      mutable_weights.Save(&fi_fbb));
   fi_fbb.Finish(fi_offset);
   const std::unique_ptr<subako_nlp::FeatureIndexer> fi =
       subako_nlp::FeatureIndexer::New(

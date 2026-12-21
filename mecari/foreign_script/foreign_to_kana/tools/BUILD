@@ -82,7 +82,7 @@ cc_library(
         "@subako_nlp//subako_nlp/structured_perceptron:feature_indexer_build",
         "@subako_nlp//subako_nlp/structured_perceptron:feature_indexer_cc_fbs",
         "@subako_nlp//subako_nlp/structured_perceptron:feature_indexer_quantize",
-        "@subako_nlp//subako_nlp/structured_perceptron:mutable_feature_indexer",
+        "@subako_nlp//subako_nlp/structured_perceptron:mutable_feature_weights",
         "@subako_nlp//subako_nlp/structured_perceptron/trainer:arow_fobos_optimizer",
         "@subako_nlp//subako_nlp/structured_perceptron/trainer:instance",
         "@subako_nlp//subako_nlp/structured_perceptron/trainer:online_trainer",
