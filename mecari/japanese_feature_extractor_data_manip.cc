@@ -69,11 +69,14 @@ flatbuffers::Offset<JapaneseFeatureExtractorConfig> Copy(
     flatbuffers::FlatBufferBuilder* fbb,
     const JapaneseFeatureExtractorConfig* data) {
   CHECK(data != nullptr);
-  return CreateJapaneseFeatureExtractorConfig(
-      *fbb, data->left_context_width(),
-      CreateVectorFromVector(data->salient_dash_tokens_trie(), fbb,
-                             /*alignment=*/8),
-      data->version());
+  const auto salient_dash_tokens_trie_offset =
+      data->salient_dash_tokens_trie() != nullptr
+          ? CreateVectorFromVector(data->salient_dash_tokens_trie(), fbb,
+                                   /*alignment=*/8)
+          : flatbuffers::Offset<flatbuffers::Vector<std::uint8_t>>{0};
+  return CreateJapaneseFeatureExtractorConfig(*fbb, data->left_context_width(),
+                                              salient_dash_tokens_trie_offset,
+                                              data->version());
 }
 
 }  // namespace mecari

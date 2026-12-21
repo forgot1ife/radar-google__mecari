@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/log/check.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
@@ -38,15 +39,26 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "lzma.h"
+#include "mecari/counter_suffix/suffix_word_map.lite.fbs.h"
+#include "mecari/counter_suffix/suffix_word_verbalizer.lite.fbs.h"
+#include "mecari/counter_suffix/suffix_word_verbalizer_rules.lite.fbs.h"
 #include "mecari/input_normalization.h"
+#include "mecari/japanese_feature_extractor.lite.fbs.h"
+#include "mecari/japanese_feature_extractor_config.lite.fbs.h"
 #include "mecari/japanese_lattice_mecari.h"
+#include "mecari/japanese_lattice_populator.lite.fbs.h"
 #include "mecari/japanese_model_linear.lite.fbs.h"
 #include "mecari/japanese_model_linear_pron_only.lite.fbs.h"
 #include "mecari/japanese_node_mecari.h"
+#include "mecari/lexicon/builder/japanese_dictionary_builder.h"
 #include "mecari/pron_converter/pron_aligner_data.h"
 #include "mecari/pron_converter/pron_aligner_data.lite.fbs.h"
 #include "mecari/util.h"
 #include "protobuf-matchers/protocol-buffer-matchers.h"
+#include "subako_nlp/flatbuffers/flatbuffers_build.h"
+#include "subako_nlp/structured_perceptron/feature.h"
+#include "subako_nlp/structured_perceptron/feature_indexer.lite.fbs.h"
+#include "subako_nlp/structured_perceptron/feature_indexer_build.h"
 #include "unicode/edits.h"
 #include "unicode/utypes.h"
 
@@ -831,6 +843,96 @@ TEST(MecariWebDemoEngineTest, FineGrainedVsCoarseAndForeignScriptAlignment) {
     EXPECT_EQ(spans[1].pronunciation, "あん");
     EXPECT_FALSE(spans[1].is_foreign_script);
   }
+}
+
+TEST(MecariWebDemoEngineTest, LoadsCachedModelFromUnalignedBufferAndAnalyzes) {
+  JapaneseDictionaryBuilder dict_builder;
+  ABSL_ASSERT_OK(dict_builder.Add("東京", "とーきょー"));
+  flatbuffers::FlatBufferBuilder dict_fbb;
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto dict_offset,
+                            dict_builder.Build(&dict_fbb));
+  dict_fbb.Finish(dict_offset);
+
+  flatbuffers::FlatBufferBuilder swv_fbb;
+  const auto empty_entries = swv_fbb.CreateVector(
+      std::vector<flatbuffers::Offset<counter_suffix::SuffixWordMapEntry>>{});
+  const auto map_offset =
+      counter_suffix::CreateSuffixWordMapData(swv_fbb, empty_entries);
+  const auto empty_exception_map = swv_fbb.CreateVector(
+      std::vector<flatbuffers::Offset<counter_suffix::ExceptionRuleMapping>>{});
+  const auto rules_offset = counter_suffix::CreateSuffixWordVerbalizerRules(
+      swv_fbb, empty_exception_map);
+  swv_fbb.Finish(counter_suffix::CreateSuffixWordVerbalizerData(
+      swv_fbb, map_offset, rules_offset));
+
+  flatbuffers::FlatBufferBuilder lp_fbb;
+  const auto nested_dict =
+      subako_nlp::CreateVectorFromFlatBufferBuilder(dict_fbb, &lp_fbb);
+  const auto nested_swv =
+      subako_nlp::CreateVectorFromFlatBufferBuilder(swv_fbb, &lp_fbb);
+  lp_fbb.Finish(CreateJapaneseLatticePopulatorData(
+      lp_fbb, nested_swv, /*monetary_data=*/0, /*time_zone_data=*/0,
+      nested_dict, JapaneseOutputType::HIRAGANA_PRONUNCIATION,
+      /*foreign_to_kana_model_data=*/0));
+
+  const std::vector<uint32_t> keys{100u, 200u};
+  const subako_nlp::FloatFeatureWeightVector weights{{1.0f, -0.5f}};
+  const absl::flat_hash_map<uint32_t,
+                            subako_nlp::IndexedFloatFeature::IndexType>
+      dic{{100u, 0}, {200u, 1}};
+  const std::vector<uint32_t> counts{50u, 25u};
+
+  flatbuffers::FlatBufferBuilder node_fbb;
+  const auto empty_trie = node_fbb.CreateVector(std::vector<uint8_t>{});
+  const auto node_config = CreateJapaneseFeatureExtractorConfig(
+      node_fbb, /*left_context_width=*/2, empty_trie, /*version=*/3);
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const auto cache_offset,
+      subako_nlp::BuildFeatureLookupCache(
+          dic, counts, keys,
+          subako_nlp::FeatureLookupCacheOptions{.max_entries = 16}, node_fbb));
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const auto indexer_offset,
+      subako_nlp::BuildFeatureIndexerDataFromVectors(
+          keys, weights, subako_nlp::FeatureIndexerHashFunction::FARMHASH32,
+          &node_fbb, cache_offset));
+  node_fbb.Finish(CreateJapaneseFeatureExtractorData(node_fbb, node_config,
+                                                     indexer_offset));
+
+  flatbuffers::FlatBufferBuilder model_fbb;
+  const auto lp_vec =
+      subako_nlp::CreateVectorFromFlatBufferBuilder(lp_fbb, &model_fbb);
+  const auto node_vec =
+      subako_nlp::CreateVectorFromFlatBufferBuilder(node_fbb, &model_fbb);
+  FinishJapaneseAnalyzerWithLinearNodeScorerDataBuffer(
+      model_fbb, CreateJapaneseAnalyzerWithLinearNodeScorerData(
+                     model_fbb, lp_vec, node_vec));
+  EXPECT_GE(model_fbb.GetBufferMinAlignment(), 16u);
+  const auto* root =
+      GetJapaneseAnalyzerWithLinearNodeScorerData(model_fbb.GetBufferPointer());
+  const auto* entries =
+      root->node_scorer_nested_root()->indexer()->lookup_cache()->entries();
+  ASSERT_EQ(entries->size(), 16u);
+  EXPECT_EQ((entries->Data() - model_fbb.GetBufferPointer()) % 16, 0);
+
+  // Prefix 1 byte so the input string_view starts at a misaligned address;
+  // LoadModelBytes must copy into a 16-byte-aligned buffer so cached lookups
+  // execute cleanly (including under UBSan).
+  const std::string padded = absl::StrCat(
+      "X", absl::string_view(
+               reinterpret_cast<const char*>(model_fbb.GetBufferPointer()),
+               model_fbb.GetSize()));
+  const absl::string_view unaligned = absl::string_view(padded).substr(1);
+  ASSERT_NE(reinterpret_cast<uintptr_t>(unaligned.data()) % 16, 0u);
+
+  MecariWebDemoEngine engine;
+  ABSL_ASSERT_OK(engine.LoadModelBytes("cached", unaligned));
+  ABSL_ASSERT_OK_AND_ASSIGN(const WebDemoAnalysisResult res,
+                            engine.Analyze("cached", "東京"));
+  ASSERT_EQ(res.tokens.size(), 1u);
+  EXPECT_EQ(res.tokens[0].surface, "東京");
+  ASSERT_EQ(res.tokens[0].pron_parts.size(), 1u);
+  EXPECT_EQ(res.tokens[0].pron_parts[0].pronunciation, "とーきょー");
 }
 
 }  // namespace

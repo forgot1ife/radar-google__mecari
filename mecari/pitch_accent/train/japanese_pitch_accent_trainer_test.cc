@@ -15,34 +15,55 @@
 #include "mecari/pitch_accent/train/japanese_pitch_accent_trainer.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "absl/log/check.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "flatbuffers/buffer.h"
 #include "flatbuffers/flatbuffer_builder.h"
+#include "flatbuffers/vector.h"
 #include "gloop/util/task/status_matchers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "mecari/corpus.pb.h"
+#include "mecari/counter_suffix/suffix_word_map.lite.fbs.h"
+#include "mecari/counter_suffix/suffix_word_verbalizer.h"
+#include "mecari/counter_suffix/suffix_word_verbalizer.lite.fbs.h"
+#include "mecari/counter_suffix/suffix_word_verbalizer_rules.lite.fbs.h"
 #include "mecari/japanese_lattice_mecari.h"
 #include "mecari/japanese_lattice_populator_resources.h"
+#include "mecari/japanese_model.pb.h"
 #include "mecari/japanese_node_mecari.h"
+#include "mecari/lexicon/builder/japanese_dictionary_builder.h"
+#include "mecari/lexicon/japanese_lexicon.h"
+#include "mecari/lexicon/japanese_lexicon_data.lite.fbs.h"
 #include "mecari/pitch_accent/accent_label.h"
 #include "mecari/pitch_accent/japanese_accent_feature_extractor.h"
+#include "mecari/pitch_accent/japanese_accent_feature_extractor.lite.fbs.h"
 #include "mecari/pitch_accent/japanese_accent_feature_extractor_config.lite.fbs.h"
+#include "mecari/pitch_accent/japanese_accent_label.h"
 #include "mecari/pitch_accent/japanese_accent_state.h"
+#include "mecari/pitch_accent/japanese_analyzer_with_linear_accent_scorer.h"
 #include "mecari/pitch_accent/train/japanese_analyzer_with_linear_accent_scorer_for_train.h"
+#include "mecari/pron_type.h"
 #include "mecari/subnodes_iterator.h"
+#include "mecari/testing/parse_text_proto.h"
 #include "protobuf-matchers/protocol-buffer-matchers.h"
 #include "subako_nlp/structured_perceptron/feature.h"
+#include "subako_nlp/structured_perceptron/feature_indexer.h"
 #include "subako_nlp/structured_perceptron/feature_indexer.lite.fbs.h"
 #include "subako_nlp/structured_perceptron/mutable_feature_indexer.h"
+#include "subako_nlp/structured_perceptron/trainer/optimizer_params.pb.h"
 
 namespace mecari::japanese {
 namespace {
@@ -457,6 +478,362 @@ TEST_F(JapanesePitchAccentTrainerTest, MultiShardInstanceRepopulateTest) {
   const auto res2 = inst2.Decode(*indexer_->mutable_weight_vector());
   EXPECT_GE(res1.loss, 0.0f);
   EXPECT_GE(res2.loss, 0.0f);
+}
+
+TEST(PitchAccentTrainerLookupCacheTest, TrainsWithAndWithoutLookupCache) {
+  JapaneseDictionaryBuilder dict_builder;
+  ABSL_ASSERT_OK(dict_builder.Add("東京", "とーきょー", {0}));
+  ABSL_ASSERT_OK(dict_builder.Add("は", "わ", {0}));
+  ABSL_ASSERT_OK(dict_builder.Add("日本", "にほん", {2}));
+  flatbuffers::FlatBufferBuilder dict_fbb;
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto dict_offset,
+                            dict_builder.Build(&dict_fbb));
+  dict_fbb.Finish(dict_offset);
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const auto lexicon, HamlexJapaneseLexicon::From(
+                              flatbuffers::GetRoot<HamlexJapaneseLexiconDataFb>(
+                                  dict_fbb.GetBufferPointer())));
+
+  flatbuffers::FlatBufferBuilder swv_fbb;
+  const auto empty_entries = swv_fbb.CreateVector(
+      std::vector<flatbuffers::Offset<counter_suffix::SuffixWordMapEntry>>{});
+  const auto map_offset =
+      counter_suffix::CreateSuffixWordMapData(swv_fbb, empty_entries);
+  const auto empty_exception_map = swv_fbb.CreateVector(
+      std::vector<flatbuffers::Offset<counter_suffix::ExceptionRuleMapping>>{});
+  const auto rules_offset = counter_suffix::CreateSuffixWordVerbalizerRules(
+      swv_fbb, empty_exception_map);
+  swv_fbb.Finish(counter_suffix::CreateSuffixWordVerbalizerData(
+      swv_fbb, map_offset, rules_offset));
+  counter_suffix::SuffixWordVerbalizer verbalizer(
+      flatbuffers::GetRoot<counter_suffix::SuffixWordVerbalizerData>(
+          swv_fbb.GetBufferPointer()));
+  ABSL_ASSERT_OK(verbalizer.status());
+
+  flatbuffers::FlatBufferBuilder initial_accent_fbb;
+  const auto accent_config = CreateJapaneseAccentFeatureExtractorConfig(
+      initial_accent_fbb, JapaneseAccentFeatureExtractor::kLatestVersion);
+  initial_accent_fbb.Finish(CreateJapaneseAccentFeatureExtractorData(
+      initial_accent_fbb, accent_config, /*indexer=*/0));
+  const auto* initial_accent_data =
+      flatbuffers::GetRoot<JapaneseAccentFeatureExtractorData>(
+          initial_accent_fbb.GetBufferPointer());
+
+  const AnnotatedSentence sent = mecari::ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "東京"
+      pron_parts {
+        pron: "とーきょー"
+        accent { begin_group: true type: 0 }
+      }
+    }
+    tokens {
+      surface: "は"
+      pron_parts {
+        pron: "わ"
+        accent { begin_group: false type: 0 }
+      }
+    }
+    tokens {
+      surface: "日本"
+      pron_parts {
+        pron: "にほん"
+        accent { begin_group: true type: 2 }
+      }
+    }
+  )pb");
+
+  const JapaneseLatticePopulatorResources lp_resources{
+      &lexicon,
+      &verbalizer,
+      /*monetary_data=*/nullptr,
+      /*time_zone_data=*/nullptr,
+      /*japanese_transliterator=*/nullptr,
+      PronType::kProns};
+
+  auto run_train = [&](int lookup_cache_size, bool include_test_corpus)
+      -> absl::StatusOr<flatbuffers::FlatBufferBuilder> {
+    JapaneseTrainerSpec spec;
+    auto* accent_spec = spec.mutable_pitch_accent_trainer_spec();
+    accent_spec->mutable_optimizer_params()->mutable_arow_fobos()->set_r(0.5);
+    accent_spec->mutable_optimizer_params()->mutable_arow_fobos()->set_c(0.1);
+    accent_spec->set_max_epochs(3);
+    accent_spec->set_lookup_cache_size(lookup_cache_size);
+
+    PitchAccentTrainer trainer(lp_resources, spec, initial_accent_data);
+    JapaneseAnalyzerWithLinearAccentScorerForTrain<JapaneseLatticeMecari>
+        analyzer(lp_resources, trainer.mutable_feature_extractor());
+    trainer.set_analyzer(&analyzer);
+
+    TrainingCorpus train_corpus;
+    *train_corpus.add_sentences() = sent;
+    ABSL_RETURN_IF_ERROR(
+        trainer.AddCorpus(/*is_test=*/false, std::move(train_corpus)));
+    if (include_test_corpus) {
+      TrainingCorpus test_corpus;
+      *test_corpus.add_sentences() = sent;
+      ABSL_RETURN_IF_ERROR(
+          trainer.AddCorpus(/*is_test=*/true, std::move(test_corpus)));
+    }
+
+    JapaneseModelMetadata metadata;
+    return trainer.Train(spec, /*num_lattice_builder_threads=*/1, &metadata);
+  };
+
+  // Invalid lookup_cache_size values (-1, 1) are rejected upfront.
+  EXPECT_EQ(run_train(/*lookup_cache_size=*/-1, true).status().code(),
+            absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(run_train(/*lookup_cache_size=*/1, true).status().code(),
+            absl::StatusCode::kInvalidArgument);
+
+  // lookup_cache_size == 0 omits lookup_cache.
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const flatbuffers::FlatBufferBuilder uncached_fbb,
+      run_train(/*lookup_cache_size=*/0, /*include_test_corpus=*/true));
+  const auto* uncached_data =
+      flatbuffers::GetRoot<JapaneseAccentFeatureExtractorData>(
+          uncached_fbb.GetBufferPointer());
+  EXPECT_EQ(uncached_data->indexer()->lookup_cache(), nullptr);
+
+  // Training with train_corpus only (empty test_corpus) still populates
+  // lookup_cache via Flush() during warmup.
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const flatbuffers::FlatBufferBuilder train_only_fbb,
+      run_train(/*lookup_cache_size=*/64, /*include_test_corpus=*/false));
+  const auto* train_only_data =
+      flatbuffers::GetRoot<JapaneseAccentFeatureExtractorData>(
+          train_only_fbb.GetBufferPointer());
+  ASSERT_NE(train_only_data->indexer()->lookup_cache(), nullptr);
+  EXPECT_EQ(train_only_data->indexer()->lookup_cache()->entries()->size(), 64u);
+
+  // lookup_cache_size == 64 populates a 16-byte-aligned 64-entry lookup_cache
+  // and produces identical accent predictions to the uncached model.
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const flatbuffers::FlatBufferBuilder cached_fbb,
+      run_train(/*lookup_cache_size=*/64, /*include_test_corpus=*/true));
+  const auto* cached_data =
+      flatbuffers::GetRoot<JapaneseAccentFeatureExtractorData>(
+          cached_fbb.GetBufferPointer());
+  ASSERT_NE(cached_data->indexer()->lookup_cache(), nullptr);
+  const auto* entries = cached_data->indexer()->lookup_cache()->entries();
+  ASSERT_EQ(entries->size(), 64u);
+  EXPECT_GE(cached_fbb.GetBufferMinAlignment(), 16u);
+  EXPECT_EQ((entries->Data() - cached_fbb.GetBufferPointer()) % 16, 0);
+
+  const auto fi = subako_nlp::FeatureIndexer::New(cached_data->indexer());
+  ABSL_ASSERT_OK(fi->status());
+  EXPECT_EQ(fi->lookup_cache_size(), 64u);
+
+  std::size_t populated_slots = 0;
+  for (std::size_t i = 0; i < entries->size(); ++i) {
+    if (entries->Get(i)->fingerprint() != 0) ++populated_slots;
+  }
+  EXPECT_GT(populated_slots, 0u);
+
+  auto predict_accents = [&](const JapaneseAccentFeatureExtractorData* data)
+      -> absl::StatusOr<std::string> {
+    JapaneseAccentFeatureExtractor fe(data, &verbalizer);
+    ABSL_RETURN_IF_ERROR(fe.status());
+    JapaneseAnalyzerWithLinearAccentScorer<JapaneseLatticeMecari> analyzer(
+        lp_resources, &fe);
+    JapaneseLatticeMecari lattice;
+    ABSL_RETURN_IF_ERROR(lattice.SetText("東京は日本"));
+    auto* n0 = lattice.Insert(0, 2);
+    n0->set_prons({{"とーきょー"}});
+    n0->subnodes[0].set_pron("とーきょー");
+    auto* n1 = lattice.Insert(2, 3);
+    n1->set_prons({{"わ"}});
+    n1->subnodes[0].set_pron("わ");
+    auto* n2 = lattice.Insert(3, 5);
+    n2->set_prons({{"にほん"}});
+    n2->subnodes[0].set_pron("にほん");
+    const std::vector<JapaneseNodeMecari*> path{n0, n1, n2};
+    ABSL_RETURN_IF_ERROR(
+        analyzer.PredictAccents(&lattice, path, /*diagnostics=*/nullptr));
+    std::string out;
+    for (const JapaneseNodeMecari* node : path) {
+      for (const auto& subnode : node->subnodes) {
+        const auto accent = subnode.accent();
+        if (accent.has_value()) {
+          absl::StrAppend(&out, subnode.pron(), ":",
+                          accent->phrase_start ? "B" : "I", accent->type, " ");
+        }
+      }
+    }
+    return out;
+  };
+
+  ABSL_ASSERT_OK_AND_ASSIGN(const std::string uncached_accents,
+                            predict_accents(uncached_data));
+  ABSL_ASSERT_OK_AND_ASSIGN(const std::string cached_accents,
+                            predict_accents(cached_data));
+  EXPECT_FALSE(cached_accents.empty());
+  EXPECT_EQ(cached_accents, uncached_accents);
+}
+
+TEST(PitchAccentTrainerLookupCacheTest,
+     TestCorpusDoesNotAffectLookupCacheFrequencies) {
+  JapaneseDictionaryBuilder dict_builder;
+  ABSL_ASSERT_OK(dict_builder.Add("東京", "とーきょー", {0}));
+  ABSL_ASSERT_OK(dict_builder.Add("は", "わ", {0}));
+  ABSL_ASSERT_OK(dict_builder.Add("日本", "にほん", {2}));
+  ABSL_ASSERT_OK(dict_builder.Add("大阪", "おおさか", {0}));
+  ABSL_ASSERT_OK(dict_builder.Add("京都", "きょーと", {1}));
+  flatbuffers::FlatBufferBuilder dict_fbb;
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto dict_offset,
+                            dict_builder.Build(&dict_fbb));
+  dict_fbb.Finish(dict_offset);
+  ABSL_ASSERT_OK_AND_ASSIGN(
+      const auto lexicon, HamlexJapaneseLexicon::From(
+                              flatbuffers::GetRoot<HamlexJapaneseLexiconDataFb>(
+                                  dict_fbb.GetBufferPointer())));
+
+  flatbuffers::FlatBufferBuilder swv_fbb;
+  const auto empty_entries = swv_fbb.CreateVector(
+      std::vector<flatbuffers::Offset<counter_suffix::SuffixWordMapEntry>>{});
+  const auto map_offset =
+      counter_suffix::CreateSuffixWordMapData(swv_fbb, empty_entries);
+  const auto empty_exception_map = swv_fbb.CreateVector(
+      std::vector<flatbuffers::Offset<counter_suffix::ExceptionRuleMapping>>{});
+  const auto rules_offset = counter_suffix::CreateSuffixWordVerbalizerRules(
+      swv_fbb, empty_exception_map);
+  swv_fbb.Finish(counter_suffix::CreateSuffixWordVerbalizerData(
+      swv_fbb, map_offset, rules_offset));
+  counter_suffix::SuffixWordVerbalizer verbalizer(
+      flatbuffers::GetRoot<counter_suffix::SuffixWordVerbalizerData>(
+          swv_fbb.GetBufferPointer()));
+  ABSL_ASSERT_OK(verbalizer.status());
+
+  flatbuffers::FlatBufferBuilder initial_accent_fbb;
+  const auto accent_config = CreateJapaneseAccentFeatureExtractorConfig(
+      initial_accent_fbb, JapaneseAccentFeatureExtractor::kLatestVersion);
+  initial_accent_fbb.Finish(CreateJapaneseAccentFeatureExtractorData(
+      initial_accent_fbb, accent_config, /*indexer=*/0));
+  const auto* initial_accent_data =
+      flatbuffers::GetRoot<JapaneseAccentFeatureExtractorData>(
+          initial_accent_fbb.GetBufferPointer());
+
+  const AnnotatedSentence train_sent = mecari::ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "東京"
+      pron_parts {
+        pron: "とーきょー"
+        accent { begin_group: true type: 0 }
+      }
+    }
+    tokens {
+      surface: "は"
+      pron_parts {
+        pron: "わ"
+        accent { begin_group: false type: 0 }
+      }
+    }
+    tokens {
+      surface: "日本"
+      pron_parts {
+        pron: "にほん"
+        accent { begin_group: true type: 2 }
+      }
+    }
+  )pb");
+  const AnnotatedSentence test_only_sent = mecari::ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "大阪"
+      pron_parts {
+        pron: "おおさか"
+        accent { begin_group: true type: 0 }
+      }
+    }
+    tokens {
+      surface: "は"
+      pron_parts {
+        pron: "わ"
+        accent { begin_group: false type: 0 }
+      }
+    }
+    tokens {
+      surface: "京都"
+      pron_parts {
+        pron: "きょーと"
+        accent { begin_group: true type: 1 }
+      }
+    }
+  )pb");
+
+  const JapaneseLatticePopulatorResources lp_resources{
+      &lexicon,
+      &verbalizer,
+      /*monetary_data=*/nullptr,
+      /*time_zone_data=*/nullptr,
+      /*japanese_transliterator=*/nullptr,
+      PronType::kProns};
+
+  auto extract_cached_fps = [&](int test_only_in_train_reps,
+                                int test_only_in_test_reps)
+      -> absl::StatusOr<std::vector<std::uint32_t>> {
+    JapaneseTrainerSpec spec;
+    auto* accent_spec = spec.mutable_pitch_accent_trainer_spec();
+    accent_spec->mutable_optimizer_params()->mutable_arow_fobos()->set_r(0.5);
+    accent_spec->mutable_optimizer_params()->mutable_arow_fobos()->set_c(0.1);
+    accent_spec->set_max_epochs(2);
+    accent_spec->set_lookup_cache_size(8);
+
+    PitchAccentTrainer trainer(lp_resources, spec, initial_accent_data);
+    JapaneseAnalyzerWithLinearAccentScorerForTrain<JapaneseLatticeMecari>
+        analyzer(lp_resources, trainer.mutable_feature_extractor());
+    trainer.set_analyzer(&analyzer);
+
+    TrainingCorpus train_corpus;
+    *train_corpus.add_sentences() = train_sent;
+    for (int i = 0; i < test_only_in_train_reps; ++i) {
+      *train_corpus.add_sentences() = test_only_sent;
+    }
+    ABSL_RETURN_IF_ERROR(
+        trainer.AddCorpus(/*is_test=*/false, std::move(train_corpus)));
+
+    if (test_only_in_test_reps > 0) {
+      TrainingCorpus test_corpus;
+      for (int i = 0; i < test_only_in_test_reps; ++i) {
+        *test_corpus.add_sentences() = test_only_sent;
+      }
+      ABSL_RETURN_IF_ERROR(
+          trainer.AddCorpus(/*is_test=*/true, std::move(test_corpus)));
+    }
+
+    JapaneseModelMetadata metadata;
+    ABSL_ASSIGN_OR_RETURN(
+        const flatbuffers::FlatBufferBuilder fbb,
+        trainer.Train(spec, /*num_lattice_builder_threads=*/1, &metadata));
+    const auto* accent_data =
+        flatbuffers::GetRoot<JapaneseAccentFeatureExtractorData>(
+            fbb.GetBufferPointer());
+    if (accent_data == nullptr || accent_data->indexer() == nullptr ||
+        accent_data->indexer()->lookup_cache() == nullptr ||
+        accent_data->indexer()->lookup_cache()->entries() == nullptr) {
+      return absl::InternalError(
+          "Missing lookup_cache entries in accent_scorer");
+    }
+    const auto* entries = accent_data->indexer()->lookup_cache()->entries();
+    std::vector<std::uint32_t> fps;
+    fps.reserve(entries->size());
+    for (std::size_t i = 0; i < entries->size(); ++i) {
+      fps.push_back(entries->Get(i)->fingerprint());
+    }
+    return fps;
+  };
+
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto train_only_fps,
+                            extract_cached_fps(/*test_only_in_train_reps=*/0,
+                                               /*test_only_in_test_reps=*/0));
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto with_heavy_test_fps,
+                            extract_cached_fps(/*test_only_in_train_reps=*/0,
+                                               /*test_only_in_test_reps=*/20));
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto with_heavy_train_fps,
+                            extract_cached_fps(/*test_only_in_train_reps=*/20,
+                                               /*test_only_in_test_reps=*/0));
+
+  EXPECT_EQ(with_heavy_test_fps, train_only_fps);
+  EXPECT_NE(with_heavy_train_fps, train_only_fps);
 }
 
 }  // namespace

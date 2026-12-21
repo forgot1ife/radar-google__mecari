@@ -33,6 +33,7 @@
 #include "mecari/pitch_accent/japanese_accent_feature_extractor_config.pb.h"
 #include "mecari/pron_type.h"
 #include "mecari/trainer.h"
+#include "mecari/trainer_common.h"
 #include "subako_nlp/structured_perceptron/trainer/optimizer_params.pb.h"
 
 ABSL_FLAG(std::string, dictionary, "",
@@ -73,7 +74,12 @@ ABSL_FLAG(
   ABSL_FLAG(int, PREFIX##best_tolerant_epochs, 0,                             \
             DESC_PREFIX                                                       \
             "maximum consecutive epochs without test accuracy improvement "   \
-            "before early stopping (0 for default)")
+            "before early stopping (0 for default)");                         \
+  ABSL_FLAG(int, PREFIX##lookup_cache_size, 65536,                            \
+            DESC_PREFIX                                                       \
+            "maximum number of entries in the static 2-way feature lookup "   \
+            "cache (0 to disable, or [2, 33554432]; rounded down to a "       \
+            "power-of-two number of 2-slot buckets)")
 
 DEFINE_TRAINING_FLAGS(, "");
 DEFINE_TRAINING_FLAGS(ja_accent_, "Pitch accents: ");
@@ -193,6 +199,10 @@ void Run() {
   }
   japanese_trainer_spec.set_output_model_type(output_model_type);
 
+  const int path_lookup_cache_size = absl::GetFlag(FLAGS_lookup_cache_size);
+  QCHECK_OK(
+      ValidateLookupCacheSize(path_lookup_cache_size, "--lookup_cache_size"));
+
   auto& path_trainer_spec = *japanese_trainer_spec.mutable_path_trainer_spec();
   path_trainer_spec.set_skip_train(!absl::GetFlag(FLAGS_train_best_path));
   PARSE_OPTIMIZER_FLAGS(path_trainer_spec.mutable_optimizer_params(), );
@@ -200,9 +210,15 @@ void Run() {
   path_trainer_spec.set_max_epochs(absl::GetFlag(FLAGS_max_epochs));
   path_trainer_spec.set_best_tolerant_epochs(
       absl::GetFlag(FLAGS_best_tolerant_epochs));
+  path_trainer_spec.set_lookup_cache_size(path_lookup_cache_size);
   CHECK_OK(filesystem::GetTextProto(
       absl::GetFlag(FLAGS_ja_feature_extractor_config_path),
       path_trainer_spec.mutable_japanese_feature_extractor_config()));
+
+  const int accent_lookup_cache_size =
+      absl::GetFlag(FLAGS_ja_accent_lookup_cache_size);
+  QCHECK_OK(ValidateLookupCacheSize(accent_lookup_cache_size,
+                                    "--ja_accent_lookup_cache_size"));
 
   auto& accent_trainer_spec =
       *japanese_trainer_spec.mutable_pitch_accent_trainer_spec();
@@ -224,6 +240,7 @@ void Run() {
   accent_trainer_spec.set_max_epochs(absl::GetFlag(FLAGS_ja_accent_max_epochs));
   accent_trainer_spec.set_best_tolerant_epochs(
       absl::GetFlag(FLAGS_ja_accent_best_tolerant_epochs));
+  accent_trainer_spec.set_lookup_cache_size(accent_lookup_cache_size);
 
   if (output_model_type == JapaneseTrainerSpec::OUTPUT_LINEAR_PRON_ONLY) {
     accent_trainer_spec.set_skip_train(true);

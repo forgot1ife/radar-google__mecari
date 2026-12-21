@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
@@ -82,8 +83,9 @@
 #include "subako_nlp/flatbuffers/flatbuffers_build.h"
 #include "subako_nlp/structured_perceptron/concurrent_feature_collector.h"
 #include "subako_nlp/structured_perceptron/feature_indexer.h"
+#include "subako_nlp/structured_perceptron/feature_indexer.lite.fbs.h"
+#include "subako_nlp/structured_perceptron/feature_indexer_build.h"
 #include "subako_nlp/structured_perceptron/metric.h"
-#include "subako_nlp/structured_perceptron/mutable_feature_indexer.h"
 #include "subako_nlp/structured_perceptron/trainer/instance.h"
 #include "subako_nlp/structured_perceptron/trainer/online_trainer.h"
 #include "subako_nlp/structured_perceptron/trainer/optimizer_from_params.h"
@@ -243,6 +245,20 @@ absl::StatusOr<Trainer::TrainResult> Trainer::Train(
     TextDictionary& text_dictionary) {
   RET_CHECK_GT(online_trainer_->size(), 0);
 
+  JapaneseTrainerSpec japanese_trainer_spec;
+  RET_CHECK(trainer_spec.language_spec().UnpackTo(&japanese_trainer_spec));
+
+  if (!japanese_trainer_spec.path_trainer_spec().skip_train()) {
+    ABSL_RETURN_IF_ERROR(ValidateLookupCacheSize(
+        japanese_trainer_spec.path_trainer_spec().lookup_cache_size(),
+        "PathTrainerSpec.lookup_cache_size"));
+  }
+  if (!japanese_trainer_spec.pitch_accent_trainer_spec().skip_train()) {
+    ABSL_RETURN_IF_ERROR(ValidateLookupCacheSize(
+        japanese_trainer_spec.pitch_accent_trainer_spec().lookup_cache_size(),
+        "PitchAccentTrainerSpec.lookup_cache_size"));
+  }
+
   // Use a mutable non-concurrent feature indexer for training.
   // The concurrent feature indexer does not support weight updates.
   {
@@ -256,9 +272,6 @@ absl::StatusOr<Trainer::TrainResult> Trainer::Train(
     LOG(INFO) << "Populating feature vectors with actual IDs...";
     RepopulateFeatureVectors();
   }
-
-  JapaneseTrainerSpec japanese_trainer_spec;
-  RET_CHECK(trainer_spec.language_spec().UnpackTo(&japanese_trainer_spec));
 
   MaybePopulateDefaultTrainerSpec(&japanese_trainer_spec);
 
@@ -302,8 +315,13 @@ absl::StatusOr<Trainer::TrainResult> Trainer::Train(
       auto& fbb = *result.node_scorer;
       const auto ja_fe_config_offset =
           Copy(&fbb, initial_model_data_->node_scorer_nested_root()->config());
-      ABSL_ASSIGN_OR_RETURN(const auto fi_data_offset,
-                            mutable_feature_weights_->Save(&fbb));
+      const int cache_size =
+          japanese_trainer_spec.path_trainer_spec().lookup_cache_size();
+      ABSL_ASSIGN_OR_RETURN(
+          const auto fi_data_offset,
+          mutable_feature_weights_->Save(
+              &fbb, subako_nlp::FeatureLookupCacheOptions{
+                        .max_entries = static_cast<std::size_t>(cache_size)}));
 
       fbb.Finish(CreateJapaneseFeatureExtractorData(fbb, ja_fe_config_offset,
                                                     fi_data_offset));
@@ -313,6 +331,7 @@ absl::StatusOr<Trainer::TrainResult> Trainer::Train(
           flatbuffers::GetRoot<JapaneseFeatureExtractorData>(
               fbb.GetBufferPointer())
               ->indexer());
+      ABSL_RETURN_IF_ERROR(final_feature_indexer_->status());
       LOG(INFO) << final_feature_indexer_->SizeDebugString();
       non_zero_weights = final_feature_indexer_->size();
       feature_extractor_->set_feature_indexer(final_feature_indexer_.get());
@@ -405,36 +424,42 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> Trainer::BuildModelData(
   ABSL_ASSIGN_OR_RETURN(const auto lattice_populator_offset,
                         BuildNestedJapaneseLatticePopulatorDataFromTrainerSpec(
                             dictionary_fbb, japanese_trainer_spec_, fbb));
+  const auto copy_or_build_scorer =
+      [&fbb](const std::optional<flatbuffers::FlatBufferBuilder>& trained,
+             const flatbuffers::Vector<std::uint8_t>* initial,
+             const auto* initial_root) {
+        if (trained.has_value()) {
+          return CreateVectorFromFlatBufferBuilder(*trained, &fbb);
+        }
+        const subako_nlp::FeatureIndexerData* initial_indexer =
+            initial_root != nullptr ? initial_root->indexer() : nullptr;
+        const std::size_t alignment =
+            (initial_indexer != nullptr &&
+             initial_indexer->lookup_cache() != nullptr)
+                ? 16
+                : 8;
+        return CreateVectorFromVector(initial, &fbb, alignment);
+      };
+  const auto node_scorer_offset = copy_or_build_scorer(
+      train_result.node_scorer, initial_model_data_->node_scorer(),
+      initial_model_data_->node_scorer_nested_root());
   switch (japanese_trainer_spec_.output_model_type()) {
     case JapaneseTrainerSpec::OUTPUT_LINEAR: {
-      const auto node_scorer_offset =
-          train_result.node_scorer.has_value()
-              ? CreateVectorFromFlatBufferBuilder(*train_result.node_scorer,
-                                                  &fbb)
-              : CreateVectorFromVector(initial_model_data_->node_scorer(),
-                                       &fbb);
-      const auto accent_scorer_offset =
-          train_result.accent_scorer.has_value()
-              ? CreateVectorFromFlatBufferBuilder(*train_result.accent_scorer,
-                                                  &fbb)
-              : CreateVectorFromVector(initial_model_data_->accent_scorer(),
-                                       &fbb);
+      const auto accent_scorer_offset = copy_or_build_scorer(
+          train_result.accent_scorer, initial_model_data_->accent_scorer(),
+          initial_model_data_->accent_scorer_nested_root());
       FinishJapaneseAnalyzerWithLinearNodeAndAccentScorerDataBuffer(
           fbb, CreateJapaneseAnalyzerWithLinearNodeAndAccentScorerData(
                    fbb, lattice_populator_offset, node_scorer_offset,
                    accent_scorer_offset));
       break;
     }
-    case JapaneseTrainerSpec::OUTPUT_LINEAR_PRON_ONLY:
+    case JapaneseTrainerSpec::OUTPUT_LINEAR_PRON_ONLY: {
       FinishJapaneseAnalyzerWithLinearNodeScorerDataBuffer(
           fbb, CreateJapaneseAnalyzerWithLinearNodeScorerData(
-                   fbb, lattice_populator_offset,
-                   train_result.node_scorer.has_value()
-                       ? CreateVectorFromFlatBufferBuilder(
-                             *train_result.node_scorer, &fbb)
-                       : CreateVectorFromVector(
-                             initial_model_data_->node_scorer(), &fbb)));
+                   fbb, lattice_populator_offset, node_scorer_offset));
       break;
+    }
     default:
       return absl::InvalidArgumentError("Invalid output model type");
   }
@@ -665,6 +690,15 @@ absl::Status Trainer::PrepareDataset(
   auto& instances = is_test ? online_trainer_->x_test() : online_trainer_->x();
 
   LOG(INFO) << "Initializing learning instances...";
+  if (is_test) {
+    // Do not count test-set lookups into the static lookup cache frequencies.
+    concurrent_feature_collector_->set_count_frequencies(false);
+  }
+  absl::Cleanup restore_count_frequencies = [this, is_test]() {
+    if (is_test) {
+      concurrent_feature_collector_->set_count_frequencies(true);
+    }
+  };
   {
     // Warm-up the feature IDs.
     // This improves cache locality of the resulting `MutableFeatureWeights`.
@@ -678,19 +712,11 @@ absl::Status Trainer::PrepareDataset(
       LOG(INFO) << "Single-threaded warm-up with "
                 << strings::SimpleItoaWithCommas(warmup_size)
                 << " sentences...";
-      ABSL_ASSIGN_OR_RETURN(
-          auto fi,
-          std::move(*concurrent_feature_collector_).ToMutableFeatureIndexer());
-      feature_extractor_->set_feature_indexer(fi.get());
       for (std::size_t i = 0; i < num_sentences; i += step_size) {
         static_cast<StructuredLearningInstance<AnalyzerT>*>(instances[i].get())
             ->ThreadSafeInit();
       }
-      concurrent_feature_collector_ =
-          std::make_unique<subako_nlp::ConcurrentFeatureCollector>(
-              std::move(*fi));
-      feature_extractor_->set_feature_indexer(
-          concurrent_feature_collector_.get());
+      concurrent_feature_collector_->Flush();
     }
 
     std::atomic<std::size_t> num_done_atomic(warmup_size);
@@ -819,6 +845,17 @@ absl::Status Trainer::RunTrainPipeline(
   if (!trainer_spec.language_spec().UnpackTo(&japanese_trainer_spec))
     return absl::InvalidArgumentError(
         "Failed to parse language_spec as JapaneseTrainerSpec");
+
+  if (!japanese_trainer_spec.path_trainer_spec().skip_train()) {
+    ABSL_RETURN_IF_ERROR(ValidateLookupCacheSize(
+        japanese_trainer_spec.path_trainer_spec().lookup_cache_size(),
+        "PathTrainerSpec.lookup_cache_size"));
+  }
+  if (!japanese_trainer_spec.pitch_accent_trainer_spec().skip_train()) {
+    ABSL_RETURN_IF_ERROR(ValidateLookupCacheSize(
+        japanese_trainer_spec.pitch_accent_trainer_spec().lookup_cache_size(),
+        "PitchAccentTrainerSpec.lookup_cache_size"));
+  }
 
   const PronType pron_type =
       TrainerSpecProtoToPronType(japanese_trainer_spec.pron_type());

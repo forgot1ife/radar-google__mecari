@@ -35,6 +35,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "flatbuffers/base.h"
 #include "flatbuffers/buffer.h"
 #include "flatbuffers/flatbuffer_builder.h"
 #include "flatbuffers/verifier.h"
@@ -76,17 +77,18 @@ constexpr absl::string_view kXzMagicHeader(
     "7zXZ\x00",
     6);
 
-// Owns an 8-byte aligned byte buffer so FlatBuffers fields marked with
-// `(force_align: 8)` (such as `PronAlignerDataFbs.fingerprints`) remain
+// Owns a 16-byte aligned byte buffer so FlatBuffers fields marked with
+// `(force_align: 8)` or `(force_align: 16)` (such as
+// `PronAlignerDataFbs.fingerprints` and `FeatureLookupCache.entries`) remain
 // properly aligned on both 64-bit native and 32-bit WebAssembly targets.
 class AlignedByteBuffer {
  public:
   AlignedByteBuffer() = default;
 
   explicit AlignedByteBuffer(absl::string_view bytes) : size_(bytes.size()) {
-    const size_t alloc_size = size_ == 0 ? 8 : size_;
+    const size_t alloc_size = size_ == 0 ? 16 : size_;
     data_ =
-        static_cast<uint8_t*>(::operator new(alloc_size, std::align_val_t{8}));
+        static_cast<uint8_t*>(::operator new(alloc_size, std::align_val_t{16}));
     if (size_ > 0) {
       std::memcpy(data_, bytes.data(), size_);
     }
@@ -120,7 +122,7 @@ class AlignedByteBuffer {
  private:
   void Reset() {
     if (data_ != nullptr) {
-      ::operator delete(data_, std::align_val_t{8});
+      ::operator delete(data_, std::align_val_t{16});
       data_ = nullptr;
       size_ = 0;
     }
@@ -549,6 +551,10 @@ absl::Status MecariWebDemoEngine::LoadUncompressedModelBytes(
   if (bytes.size() <
       flatbuffers::FlatBufferBuilder::kFileIdentifierLength + 4) {
     return absl::InvalidArgumentError("Model FlatBuffer is too small.");
+  }
+  if (bytes.size() >= FLATBUFFERS_MAX_BUFFER_SIZE) {
+    return absl::InvalidArgumentError(
+        "Model FlatBuffer exceeds maximum allowed size.");
   }
   AlignedByteBuffer aligned_buf(bytes);
   const absl::string_view identifier(

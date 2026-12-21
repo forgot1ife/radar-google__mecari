@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/inlined_vector.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
@@ -56,6 +57,7 @@
 #include "subako_nlp/structured_perceptron/evaluation.pb.h"
 #include "subako_nlp/structured_perceptron/feature.h"
 #include "subako_nlp/structured_perceptron/feature_indexer.h"
+#include "subako_nlp/structured_perceptron/feature_indexer_build.h"
 #include "subako_nlp/structured_perceptron/metric.h"
 #include "subako_nlp/structured_perceptron/trainer/instance.h"
 #include "subako_nlp/structured_perceptron/trainer/online_trainer.h"
@@ -513,6 +515,11 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> PitchAccentTrainer::Train(
     const JapaneseTrainerSpec& trainer_spec,
     std::size_t num_lattice_builder_threads,
     JapaneseModelMetadata* metadata_proto) {
+  const auto& accent_trainer_spec = trainer_spec.pitch_accent_trainer_spec();
+  const int cache_size = accent_trainer_spec.lookup_cache_size();
+  ABSL_RETURN_IF_ERROR(ValidateLookupCacheSize(
+      cache_size, "PitchAccentTrainerSpec.lookup_cache_size"));
+
   lattice_builder_.emplace(num_lattice_builder_threads, analyzer_);
   feature_extractor_->set_collect_only(true);
   ABSL_RETURN_IF_ERROR(BuildLearningInstances(/*is_test=*/false));
@@ -532,46 +539,46 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> PitchAccentTrainer::Train(
   if (warmup_size > 0) {
     LOG(INFO) << "Single-threaded warm-up with "
               << strings::SimpleItoaWithCommas(warmup_size) << " sentences...";
-    ABSL_ASSIGN_OR_RETURN(
-        auto fi,
-        std::move(*concurrent_feature_collector_).ToMutableFeatureIndexer());
-    feature_extractor_->set_feature_indexer(fi.get());
     for (std::size_t i = 0; i < x_size; i += step_size) {
       static_cast<AccentStructuredLearningInstance*>(xs[i].get())
           ->ThreadSafeInit();
     }
-    concurrent_feature_collector_ =
-        std::make_unique<subako_nlp::ConcurrentFeatureCollector>(
-            std::move(*fi));
-    feature_extractor_->set_feature_indexer(
-        concurrent_feature_collector_.get());
+    concurrent_feature_collector_->Flush();
   }
-  {
-    const std::size_t num_shards = std::max<std::size_t>(
-        1,
-        lattice_builder_.has_value() ? lattice_builder_->builders().size() : 1);
+  const std::size_t num_shards = std::max<std::size_t>(
+      1,
+      lattice_builder_.has_value() ? lattice_builder_->builders().size() : 1);
+  const auto init_sharded = [num_shards](const auto& instances,
+                                         std::size_t skip_step) {
     std::vector<std::vector<AccentStructuredLearningInstance*>> shards(
         num_shards);
-    for (std::size_t i = 0; i < x_size; ++i) {
-      if (step_size > 0 && (i % step_size) == 0) continue;
-      auto* inst = static_cast<AccentStructuredLearningInstance*>(xs[i].get());
-      shards[inst->shard_id() % num_shards].push_back(inst);
-    }
-    for (auto& x : online_trainer_->x_test()) {
-      auto* inst = static_cast<AccentStructuredLearningInstance*>(x.get());
+    for (std::size_t i = 0; i < instances.size(); ++i) {
+      if (skip_step > 0 && (i % skip_step) == 0) continue;
+      auto* inst =
+          static_cast<AccentStructuredLearningInstance*>(instances[i].get());
       shards[inst->shard_id() % num_shards].push_back(inst);
     }
 
     thread::BoundedBundle bundle(num_shards);
     for (std::size_t s = 0; s < num_shards; ++s) {
       if (shards[s].empty()) continue;
-      bundle.Add([&instances = shards[s]]() {
-        for (auto* inst : instances) {
+      bundle.Add([&shard = shards[s]]() {
+        for (auto* inst : shard) {
           inst->ThreadSafeInit();
         }
       });
     }
     bundle.JoinAll();
+  };
+  init_sharded(xs, step_size);
+  // Initialize test instances without counting their lookups into the static
+  // lookup cache frequencies.
+  if (!online_trainer_->x_test().empty()) {
+    concurrent_feature_collector_->set_count_frequencies(false);
+    absl::Cleanup restore_count_frequencies = [this]() {
+      concurrent_feature_collector_->set_count_frequencies(true);
+    };
+    init_sharded(online_trainer_->x_test(), /*skip_step=*/0);
   }
 
   // Use a mutable non-concurrent feature indexer for training.
@@ -589,7 +596,6 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> PitchAccentTrainer::Train(
   }
 
   LOG(INFO) << "Training pitch accent prediction...";
-  const auto& accent_trainer_spec = trainer_spec.pitch_accent_trainer_spec();
 
   analyzer_->set_accent_margin_bonus(accent_trainer_spec.margin_bonus());
 
@@ -618,12 +624,17 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> PitchAccentTrainer::Train(
   // Serialize feature extractor data.
   flatbuffers::FlatBufferBuilder fbb;
   const auto ja_fe_config_offset = Copy(&fbb, initial_model_data_->config());
-  ABSL_ASSIGN_OR_RETURN(const auto fi_data_offset,
-                        mutable_feature_weights_->Save(&fbb));
-  LOG(INFO) << "Accent "
-            << subako_nlp::FeatureIndexer::New(
-                   flatbuffers::GetTemporaryPointer(fbb, fi_data_offset))
-                   ->SizeDebugString();
+  ABSL_ASSIGN_OR_RETURN(
+      const auto fi_data_offset,
+      mutable_feature_weights_->Save(
+          &fbb, subako_nlp::FeatureLookupCacheOptions{
+                    .max_entries = static_cast<std::size_t>(cache_size)}));
+  {
+    const auto accent_fi = subako_nlp::FeatureIndexer::New(
+        flatbuffers::GetTemporaryPointer(fbb, fi_data_offset));
+    ABSL_RETURN_IF_ERROR(accent_fi->status());
+    LOG(INFO) << "Accent " << accent_fi->SizeDebugString();
+  }
   fbb.Finish(CreateJapaneseAccentFeatureExtractorData(fbb, ja_fe_config_offset,
                                                       fi_data_offset));
 

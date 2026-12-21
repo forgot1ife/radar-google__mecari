@@ -40,6 +40,10 @@ message PitchAccentTrainerSpec {
   // Maximum number of consecutive epochs without test accuracy improvement
   // before stopping early. If 0, uses the OnlineTrainer default.
   int32 best_tolerant_epochs = 8;
+  // Maximum number of entries in the static 2-way feature lookup cache
+  // (rounded down to 2 * floor_pow2(lookup_cache_size / 2)). Valid values are
+  // 0 (disabled) or [2, 33554432] (2 * kMaxBuildLookupCacheBuckets).
+  int32 lookup_cache_size = 9;
 }
 
 message PathTrainerSpec {
@@ -52,6 +56,10 @@ message PathTrainerSpec {
   // Maximum number of consecutive epochs without test accuracy improvement
   // before stopping early. If 0, uses the OnlineTrainer default.
   int32 best_tolerant_epochs = 6;
+  // Maximum number of entries in the static 2-way feature lookup cache
+  // (rounded down to 2 * floor_pow2(lookup_cache_size / 2)). Valid values are
+  // 0 (disabled) or [2, 33554432] (2 * kMaxBuildLookupCacheBuckets).
+  int32 lookup_cache_size = 7;
 }
 
 message JapaneseTrainerSpec {
