@@ -1568,7 +1568,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     internalsDomDirty = false;
   };
 
-  const hasExplicitModelUrlParam = new URLSearchParams(
+  let hasExplicitModelSelection = new URLSearchParams(
     window.location.search,
   ).has('model');
   const initialUrlState = populateFormFromUrl(
@@ -1581,7 +1581,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     },
   );
   showInternals = initialUrlState.showInternals;
-  setSelectedModelId(form, getSelectedModelId(form));
+  const initialModelId = getSelectedModelId(form);
+  setSelectedModelId(form, initialModelId);
+  const initialModelSpec =
+    MODELS.find((m) => m.id === initialModelId) ?? MODELS[0];
+  activeModelBadge.textContent = initialModelSpec.filename;
+  let lastHandledInputValue = inputTextArea.value;
   updateToolbarControlsState();
   inputTextArea.focus({preventScroll: true});
   const initialCursorPos = inputTextArea.value.length;
@@ -1954,9 +1959,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       MODELS.find((m) => m.id === selectedModelId) ?? MODELS[0];
     activeModelBadge.textContent = selectedModel.filename;
     const rawInput = inputTextArea.value;
+    lastHandledInputValue = rawInput;
 
     const needsModel = !engine.hasModel(selectedModel.id);
     abortSupersededModelLoad(needsModel ? selectedModel.id : null);
+
+    if (rawInput.trim().length === 0) {
+      const hasActiveLoad =
+        pronAlignerLoadPromise !== null ||
+        activeModelLoad?.modelId === selectedModel.id;
+      if (!hasActiveLoad) {
+        progress.setReady(selectedModel);
+      }
+      clearOutputs();
+      return;
+    }
+
     if (!engine.hasPronAligner()) {
       if (pronAlignerLoadPromise === null) {
         progress.show(`Loading ${PRON_ALIGNER_FILENAME}…`, null);
@@ -1975,11 +1993,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
       progress.setReady(selectedModel);
-
-      if (rawInput.trim().length === 0) {
-        clearOutputs();
-        return;
-      }
 
       const statusOrRes = engine.analyze(selectedModel.id, rawInput);
       try {
@@ -2094,6 +2107,72 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   };
 
+  clearInputBtn.addEventListener('click', () => {
+    inputTextArea.value = '';
+    lastHandledInputValue = '';
+    updateToolbarControlsState();
+    void runAnalysis();
+    inputTextArea.focus();
+  });
+
+  inputTextArea.addEventListener('input', () => {
+    lastHandledInputValue = inputTextArea.value;
+    updateToolbarControlsState();
+    void runAnalysis();
+  });
+
+  form.addEventListener('change', (event: Event) => {
+    if (event.target === inputTextArea) {
+      if (inputTextArea.value === lastHandledInputValue) {
+        return;
+      }
+      lastHandledInputValue = inputTextArea.value;
+      updateToolbarControlsState();
+      void runAnalysis();
+      return;
+    }
+    if (
+      event.target instanceof HTMLInputElement &&
+      event.target.name === 'model'
+    ) {
+      hasExplicitModelSelection = true;
+      const selectedModel =
+        MODELS.find((m) => m.id === getSelectedModelId(form)) ?? MODELS[0];
+      activeModelBadge.textContent = selectedModel.filename;
+    }
+    void runAnalysis();
+  });
+
+  form.addEventListener('submit', (event: Event) => {
+    event.preventDefault();
+    void runAnalysis();
+  });
+
+  window.addEventListener('popstate', () => {
+    equivalencesExpanded = false;
+    const poppedState = populateFormFromUrl(
+      form,
+      showSemioticsCheckbox,
+      fineAlignCheckbox,
+      showPitchCheckbox,
+      () => {
+        equivalencesExpanded = true;
+      },
+    );
+    showInternals = poppedState.showInternals;
+    hasExplicitModelSelection = new URLSearchParams(window.location.search).has(
+      'model',
+    );
+    const selectedModelId = getSelectedModelId(form);
+    setSelectedModelId(form, selectedModelId);
+    const selectedModel =
+      MODELS.find((m) => m.id === selectedModelId) ?? MODELS[0];
+    activeModelBadge.textContent = selectedModel.filename;
+    lastHandledInputValue = inputTextArea.value;
+    updateToolbarControlsState();
+    void runAnalysis();
+  });
+
   try {
     progress.show('Loading Mecari WebAssembly runtime…', null);
     const [loadedWasm, probeResult] = await Promise.all([
@@ -2114,7 +2193,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (probeResult.availableModelIds.size > 0) {
       const currentModelId = getSelectedModelId(form);
       if (
-        !hasExplicitModelUrlParam &&
+        !hasExplicitModelSelection &&
         !probeResult.availableModelIds.has(currentModelId)
       ) {
         const firstAvailable = MODELS.find((m) =>
@@ -2122,6 +2201,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         );
         if (firstAvailable !== undefined) {
           setSelectedModelId(form, firstAvailable.id);
+          activeModelBadge.textContent = firstAvailable.filename;
         }
       }
     }
@@ -2137,7 +2217,12 @@ document.addEventListener('DOMContentLoaded', async () => {
           return;
         }
         applyAvailableModelPills(result);
-        if (retryIfUnloaded && !result.allNetworkFailed && engine !== null) {
+        if (
+          retryIfUnloaded &&
+          !result.allNetworkFailed &&
+          engine !== null &&
+          inputTextArea.value.trim().length > 0
+        ) {
           const selectedId = getSelectedModelId(form);
           const selectedAvailable =
             result.availableModelIds.size === 0 ||
@@ -2156,30 +2241,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     window.addEventListener('offline', () => {
       refreshAvailableModelPills(false);
-    });
-
-    clearInputBtn.addEventListener('click', () => {
-      inputTextArea.value = '';
-      ++requestSequence;
-      clearError();
-      const activeId = getSelectedModelId(form);
-      const hasActiveLoad =
-        pronAlignerLoadPromise !== null ||
-        activeModelLoad?.modelId === activeId;
-      if (!hasActiveLoad) {
-        const activeSpec = MODELS.find((m) => m.id === activeId) ?? MODELS[0];
-        progress.setReady(activeSpec);
-      }
-      updateToolbarControlsState();
-      syncUrlFromForm(
-        form,
-        showSemioticsCheckbox,
-        fineAlignCheckbox,
-        showPitchCheckbox,
-        showInternals,
-      );
-      clearOutputs();
-      inputTextArea.focus();
     });
 
     let copyFeedbackTimer: number | null = null;
@@ -2224,33 +2285,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       );
     });
 
-    inputTextArea.addEventListener('input', () => {
-      void runAnalysis();
-    });
-    form.addEventListener('change', () => {
-      void runAnalysis();
-    });
     rubyToolbar.addEventListener('change', () => {
-      void runAnalysis();
-    });
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      void runAnalysis();
-    });
-    window.addEventListener('popstate', () => {
-      equivalencesExpanded = false;
-      const poppedState = populateFormFromUrl(
-        form,
-        showSemioticsCheckbox,
-        fineAlignCheckbox,
-        showPitchCheckbox,
-        () => {
-          equivalencesExpanded = true;
-        },
-      );
-      showInternals = poppedState.showInternals;
-      setSelectedModelId(form, getSelectedModelId(form));
-      updateToolbarControlsState();
       void runAnalysis();
     });
 
