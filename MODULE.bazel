@@ -84,11 +84,11 @@ git_override(
 git_override(
     module_name = "gloop",
     commit = "a6633c520b1324de046a5b55cd3662aaa20e379f",
-    patch_cmds = [
-        "sed -i 's/^#if !defined(_WIN32)$/#if !defined(_WIN32) \\&\\& !defined(__wasm__)/' gloop/base/sysinfo.cc",
-    ],
     patch_strip = 1,
-    patches = ["//ci:gloop_emscripten.patch"],
+    patches = [
+        "//ci:gloop_emscripten.patch",
+        "//ci:gloop_sysinfo_wasm.patch",
+    ],
     remote = "https://github.com/abseil/gloop",
 )
 
@@ -101,10 +101,7 @@ git_override(
 git_override(
     module_name = "tcmalloc",
     commit = "0c30c0f90303784ddcee8f7e9311bf5574f888f7",
-    patch_cmds = [
-        "sed -i 's/^#ifndef __linux__$/#if !defined(__linux__) \\&\\& !defined(__EMSCRIPTEN__)/' tcmalloc/internal/config.h",
-        "sed -i '/\"\\/\\/tcmalloc:llvm\": TCMALLOC_LLVM_FLAGS,/a\\    \"@platforms//os:emscripten\": TCMALLOC_LLVM_FLAGS,' tcmalloc/copts.bzl",
-        "sed -i '/\"\\/\\/tcmalloc:llvm\": _TCMALLOC_LLVM_CXX_FLAGS,/a\\    \"@platforms//os:emscripten\": _TCMALLOC_LLVM_CXX_FLAGS,' tcmalloc/copts.bzl",
-    ],
+    patch_strip = 1,
+    patches = ["//ci:tcmalloc_emscripten.patch"],
     remote = "https://github.com/google/tcmalloc",
 )

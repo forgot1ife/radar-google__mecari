@@ -19,6 +19,8 @@ package(
 
 exports_files([
     "gloop_emscripten.patch",
+    "gloop_sysinfo_wasm.patch",
     "icu_asan_odr.patch",
+    "tcmalloc_emscripten.patch",
     "xz_emscripten.patch",
 ])

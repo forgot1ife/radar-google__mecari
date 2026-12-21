@@ -24,27 +24,34 @@ common --repo_env=DO_NOT_TRACK=1
 # requiring a system python3 in PATH.
 build --@rules_python//python/config_settings:bootstrap_impl=script
 
+# Group GCC/Clang-driver flags under `gcc_like` and activate via platform
+# config so non-GCC-driver toolchains can provide their own flags cleanly.
+common --enable_platform_specific_config
+build:linux --config=gcc_like
+build:macos --config=gcc_like
+build:freebsd --config=gcc_like
+
 # Mecari requires C++20 and Clang (for Gloop and Subako NLP).
-build --cxxopt=-std=c++20 --host_cxxopt=-std=c++20
-build --cxxopt=-fsized-deallocation --host_cxxopt=-fsized-deallocation
+build:gcc_like --cxxopt=-std=c++20 --host_cxxopt=-std=c++20
+build:gcc_like --cxxopt=-fsized-deallocation --host_cxxopt=-fsized-deallocation
 
 # Enable threadsafe death tests and Abseil flags support for GTest.
-build --copt=-DGTEST_DEFAULT_DEATH_TEST_STYLE='"threadsafe"' --host_copt=-DGTEST_DEFAULT_DEATH_TEST_STYLE='"threadsafe"'
+build:gcc_like --copt=-DGTEST_DEFAULT_DEATH_TEST_STYLE='"threadsafe"' --host_copt=-DGTEST_DEFAULT_DEATH_TEST_STYLE='"threadsafe"'
 build --define=absl=1
 
 # Build with unsigned chars and without exceptions (except marisa-trie).
-build --copt=-funsigned-char --host_copt=-funsigned-char
-build --copt=-fno-exceptions --host_copt=-fno-exceptions
-build --per_file_copt=external/.*marisa.*@-fexceptions --host_per_file_copt=external/.*marisa.*@-fexceptions
+build:gcc_like --copt=-funsigned-char --host_copt=-funsigned-char
+build:gcc_like --copt=-fno-exceptions --host_copt=-fno-exceptions
+build:gcc_like --per_file_copt=external/.*marisa.*@-fexceptions --host_per_file_copt=external/.*marisa.*@-fexceptions
 
 # Disable noisy warnings from external dependencies.
-build --copt=-Wno-deprecated-declarations --host_copt=-Wno-deprecated-declarations
-build --copt=-Wno-attributes --host_copt=-Wno-attributes
-build --copt=-Wno-unknown-warning-option --host_copt=-Wno-unknown-warning-option
-build --copt=-Wno-deprecated --host_copt=-Wno-deprecated
-build --copt=-Wno-sign-compare --host_copt=-Wno-sign-compare
-build --copt=-Wno-unused-parameter --host_copt=-Wno-unused-parameter
-build --copt=-Wno-nullability-completeness --host_copt=-Wno-nullability-completeness
+build:gcc_like --copt=-Wno-deprecated-declarations --host_copt=-Wno-deprecated-declarations
+build:gcc_like --copt=-Wno-attributes --host_copt=-Wno-attributes
+build:gcc_like --copt=-Wno-unknown-warning-option --host_copt=-Wno-unknown-warning-option
+build:gcc_like --copt=-Wno-deprecated --host_copt=-Wno-deprecated
+build:gcc_like --copt=-Wno-sign-compare --host_copt=-Wno-sign-compare
+build:gcc_like --copt=-Wno-unused-parameter --host_copt=-Wno-unused-parameter
+build:gcc_like --copt=-Wno-nullability-completeness --host_copt=-Wno-nullability-completeness
 
 # Register explicit C++ toolchain from @docker_toolchain.
 # This can be overridden by test docker images to inject custom toolchains.
