@@ -239,10 +239,12 @@ bool IsLatticeBoundaryAllowed(char32_t cp1, char32_t cp2, UScriptCode script1,
 }  // namespace japanese_lattice_populator_internal
 
 bool IsJapaneseLatticeBoundaryAllowed(char32_t cp1, char32_t cp2) {
-  UErrorCode err = UErrorCode::U_ZERO_ERROR;
+  UErrorCode err1 = UErrorCode::U_ZERO_ERROR;
+  UErrorCode err2 = UErrorCode::U_ZERO_ERROR;
+  const UScriptCode script1 = uscript_getScript(cp1, &err1);
+  const UScriptCode script2 = uscript_getScript(cp2, &err2);
   return japanese_lattice_populator_internal::IsLatticeBoundaryAllowed(
-             cp1, cp2, uscript_getScript(cp1, &err),
-             uscript_getScript(cp2, &err), u_charType(cp1), u_charType(cp2)) &&
+             cp1, cp2, script1, script2, u_charType(cp1), u_charType(cp2)) &&
          IsJapaneseKanaBoundaryAllowed(cp1, cp2);
 }
 
