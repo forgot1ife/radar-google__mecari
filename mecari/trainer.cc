@@ -320,8 +320,8 @@ absl::StatusOr<Trainer::TrainResult> Trainer::Train(
       ABSL_ASSIGN_OR_RETURN(
           const auto fi_data_offset,
           mutable_feature_weights_->Save(
-              &fbb, subako_nlp::FeatureLookupCacheOptions{
-                        .max_entries = static_cast<std::size_t>(cache_size)}));
+              fbb, subako_nlp::FeatureLookupCacheOptions{
+                       .max_entries = static_cast<std::size_t>(cache_size)}));
 
       fbb.Finish(CreateJapaneseFeatureExtractorData(fbb, ja_fe_config_offset,
                                                     fi_data_offset));

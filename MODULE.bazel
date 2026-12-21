@@ -94,7 +94,7 @@ git_override(
 
 git_override(
     module_name = "subako_nlp",
-    commit = "245df059b2991f33c9ed764e975afdad8c87201e",
+    commit = "b7d9e41b217e79079931f49d140d6bac3bae1052",
     remote = "https://github.com/google/subako-nlp.git",
 )
 

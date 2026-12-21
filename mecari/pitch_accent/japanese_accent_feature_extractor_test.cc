@@ -177,7 +177,7 @@ TEST(JapaneseAccentFeatureExtractorTest,
   flatbuffers::FlatBufferBuilder fbb;
   const auto config_offset =
       CreateJapaneseAccentFeatureExtractorConfig(fbb, FE::kLatestVersion);
-  ABSL_ASSERT_OK_AND_ASSIGN(const auto fi_offset, mutable_fi.Save(&fbb));
+  ABSL_ASSERT_OK_AND_ASSIGN(const auto fi_offset, mutable_fi.Save(fbb));
   fbb.Finish(
       CreateJapaneseAccentFeatureExtractorData(fbb, config_offset, fi_offset));
   const auto* data = flatbuffers::GetRoot<JapaneseAccentFeatureExtractorData>(

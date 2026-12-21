@@ -627,8 +627,8 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> PitchAccentTrainer::Train(
   ABSL_ASSIGN_OR_RETURN(
       const auto fi_data_offset,
       mutable_feature_weights_->Save(
-          &fbb, subako_nlp::FeatureLookupCacheOptions{
-                    .max_entries = static_cast<std::size_t>(cache_size)}));
+          fbb, subako_nlp::FeatureLookupCacheOptions{
+                   .max_entries = static_cast<std::size_t>(cache_size)}));
   {
     const auto accent_fi = subako_nlp::FeatureIndexer::New(
         flatbuffers::GetTemporaryPointer(fbb, fi_data_offset));

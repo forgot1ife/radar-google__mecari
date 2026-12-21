@@ -72,7 +72,7 @@ absl::Status Run(absl::string_view model_path,
     const auto config_offset = Copy(&fbb, initial_data->config());
     ABSL_ASSIGN_OR_RETURN(
         const auto quantized_data_offset,
-        QuantizeFeatureIndexerData(initial_data->indexer(), type, &fbb));
+        QuantizeFeatureIndexerData(initial_data->indexer(), type, fbb));
     fbb.Finish(CreateJapaneseFeatureExtractorData(fbb, config_offset,
                                                   quantized_data_offset));
     offsets.node_scorer = CreateVectorFromFlatBufferBuilder(fbb, &result_fbb);
@@ -88,7 +88,7 @@ absl::Status Run(absl::string_view model_path,
     const auto config_offset = Copy(&fbb, initial_data->config());
     ABSL_ASSIGN_OR_RETURN(
         auto quantized_data_offset,
-        QuantizeFeatureIndexerData(initial_data->indexer(), type, &fbb));
+        QuantizeFeatureIndexerData(initial_data->indexer(), type, fbb));
     fbb.Finish(CreateJapaneseAccentFeatureExtractorData(fbb, config_offset,
                                                         quantized_data_offset));
     offsets.accent_scorer = CreateVectorFromFlatBufferBuilder(fbb, &result_fbb);

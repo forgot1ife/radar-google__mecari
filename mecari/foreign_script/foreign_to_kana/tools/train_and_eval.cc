@@ -613,7 +613,7 @@ PruneWeights(float keep_ratio, const subako_nlp::FeatureIndexerData* data,
       out_weights));
 
   // Build `FeatureIndexerData` flatbuffer.
-  const auto fb_keys = subako_nlp::BuildFeatureKeysData(out_keys, &fbb);
+  const auto fb_keys = subako_nlp::BuildFeatureKeysData(out_keys, fbb);
   const auto fb_weights =
       subako_nlp::CreateFeatureWeightsFloats(fbb, fbb.CreateVector(out_weights))
           .Union();
@@ -878,7 +878,7 @@ absl::StatusOr<TrainingResult> RunTrainingAndEval(
   flatbuffers::FlatBufferBuilder fi_fbb;
   ABSL_ASSIGN_OR_RETURN(
       flatbuffers::Offset<subako_nlp::FeatureIndexerData> fi_offset,
-      mutable_weights.Save(&fi_fbb));
+      mutable_weights.Save(fi_fbb));
   fi_fbb.Finish(fi_offset);
   const std::unique_ptr<subako_nlp::FeatureIndexer> fi =
       subako_nlp::FeatureIndexer::New(
@@ -961,7 +961,7 @@ absl::StatusOr<TrainingResult> RunTrainingAndEval(
         subako_nlp::QuantizeFeatureIndexerData(
             flatbuffers::GetRoot<subako_nlp::FeatureIndexerData>(
                 fi_pruned_fbb->GetBufferPointer()),
-            options.quantization, &fi_quantized_fbb_instance));
+            options.quantization, fi_quantized_fbb_instance));
     fi_quantized_fbb_instance.Finish(fi_quantized_offset);
     fi_quantized_fbb = &fi_quantized_fbb_instance;
   }

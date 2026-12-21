@@ -50,7 +50,7 @@ flatbuffers::DetachedBuffer BuildTestModelBuffer() {
   subako_nlp::MutableFeatureIndexer mutable_fi(
       subako_nlp::FeatureIndexerHashFunction::FARMHASH32);
   flatbuffers::FlatBufferBuilder fi_fbb;
-  auto fi_offset_or = mutable_fi.Save(&fi_fbb);
+  auto fi_offset_or = mutable_fi.Save(fi_fbb);
   QCHECK(fi_offset_or.ok()) << fi_offset_or.status();
   fi_fbb.Finish(*fi_offset_or);
   auto fi_nested = fbb.CreateVector(

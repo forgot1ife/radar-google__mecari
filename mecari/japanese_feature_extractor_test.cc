@@ -118,7 +118,7 @@ TEST(JapaneseFeatureExtractorTest, BasicTest) {
   for (auto& w : *wvec) w = 1.0;
 
   flatbuffers::FlatBufferBuilder fi_fbb;
-  ABSL_EXPECT_OK(fi.Save(&fi_fbb));
+  ABSL_EXPECT_OK(fi.Save(fi_fbb));
 }
 
 TEST(JapaneseFeatureExtractorTest, CollectOnlyTest) {

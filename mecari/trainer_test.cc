@@ -470,7 +470,7 @@ absl::StatusOr<MinimalLinearModelFixture> MakeMinimalLinearModelFixture(
     ABSL_ASSIGN_OR_RETURN(
         const auto node_indexer,
         subako_nlp::BuildFeatureIndexerDataFromVectors(
-            keys, weights, kTrainerHashFunction, &node_fbb, node_cache));
+            keys, weights, kTrainerHashFunction, node_fbb, node_cache));
     node_fbb.Finish(CreateJapaneseFeatureExtractorData(node_fbb, node_config,
                                                        node_indexer));
 
@@ -480,7 +480,7 @@ absl::StatusOr<MinimalLinearModelFixture> MakeMinimalLinearModelFixture(
     ABSL_ASSIGN_OR_RETURN(
         const auto accent_indexer,
         subako_nlp::BuildFeatureIndexerDataFromVectors(
-            keys, weights, kTrainerHashFunction, &accent_fbb, accent_cache));
+            keys, weights, kTrainerHashFunction, accent_fbb, accent_cache));
     accent_fbb.Finish(CreateJapaneseAccentFeatureExtractorData(
         accent_fbb, accent_config, accent_indexer));
   } else {

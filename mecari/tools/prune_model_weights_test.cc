@@ -84,7 +84,7 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> MakeCachedModel() {
   ABSL_ASSIGN_OR_RETURN(const auto node_indexer,
                         BuildFeatureIndexerDataFromVectors(
                             keys, weights, FeatureIndexerHashFunction::XXHASH32,
-                            &node_fbb, node_cache));
+                            node_fbb, node_cache));
   node_fbb.Finish(
       CreateJapaneseFeatureExtractorData(node_fbb, node_config, node_indexer));
 
@@ -97,7 +97,7 @@ absl::StatusOr<flatbuffers::FlatBufferBuilder> MakeCachedModel() {
   ABSL_ASSIGN_OR_RETURN(const auto accent_indexer,
                         BuildFeatureIndexerDataFromVectors(
                             keys, weights, FeatureIndexerHashFunction::XXHASH32,
-                            &accent_fbb, accent_cache));
+                            accent_fbb, accent_cache));
   accent_fbb.Finish(CreateJapaneseAccentFeatureExtractorData(
       accent_fbb, accent_config, accent_indexer));
 
@@ -248,7 +248,7 @@ TEST(PruneModelWeightsTest, PrunesUncachedPronOnlyModel) {
   ABSL_ASSERT_OK_AND_ASSIGN(
       const auto node_indexer,
       BuildFeatureIndexerDataFromVectors(
-          keys, weights, FeatureIndexerHashFunction::XXHASH32, &node_fbb));
+          keys, weights, FeatureIndexerHashFunction::XXHASH32, node_fbb));
   node_fbb.Finish(
       CreateJapaneseFeatureExtractorData(node_fbb, node_config, node_indexer));
 
@@ -303,7 +303,7 @@ TEST(PruneModelWeightsTest, RejectsQuantizedModel) {
       subako_nlp::BuildQuantizedFeatureIndexerData(
           keys, subako_nlp::quantization::QuantizationType::FIXED8,
           quantized_weights, codebook, FeatureIndexerHashFunction::XXHASH32,
-          &quant_node_fbb));
+          quant_node_fbb));
   quant_node_fbb.Finish(CreateJapaneseFeatureExtractorData(
       quant_node_fbb, node_config, quant_indexer));
 
@@ -361,7 +361,7 @@ TEST(PruneModelWeightsTest, RejectsMissingConfigOrWeightsVectors) {
     ABSL_ASSERT_OK_AND_ASSIGN(
         const auto node_indexer,
         BuildFeatureIndexerDataFromVectors(
-            keys, weights, FeatureIndexerHashFunction::XXHASH32, &node_fbb));
+            keys, weights, FeatureIndexerHashFunction::XXHASH32, node_fbb));
     node_fbb.Finish(CreateJapaneseFeatureExtractorData(node_fbb, /*config=*/0,
                                                        node_indexer));
 
@@ -387,7 +387,7 @@ TEST(PruneModelWeightsTest, RejectsMissingConfigOrWeightsVectors) {
     const auto empty_trie = node_fbb.CreateVector(std::vector<std::uint8_t>{});
     const auto node_config = CreateJapaneseFeatureExtractorConfig(
         node_fbb, /*left_context_width=*/2, empty_trie, /*version=*/3);
-    const auto fb_keys = subako_nlp::BuildFeatureKeysData({10, 20}, &node_fbb);
+    const auto fb_keys = subako_nlp::BuildFeatureKeysData({10, 20}, node_fbb);
     const auto fb_floats =
         subako_nlp::CreateFeatureWeightsFloats(node_fbb, /*weights=*/0);
     const auto node_indexer = subako_nlp::CreateFeatureIndexerData(
@@ -424,7 +424,7 @@ TEST(PruneModelWeightsTest, PrunesWithOmittedSalientDashTokensTrie) {
   ABSL_ASSERT_OK_AND_ASSIGN(
       const auto node_indexer,
       BuildFeatureIndexerDataFromVectors(
-          keys, weights, FeatureIndexerHashFunction::XXHASH32, &node_fbb));
+          keys, weights, FeatureIndexerHashFunction::XXHASH32, node_fbb));
   node_fbb.Finish(
       CreateJapaneseFeatureExtractorData(node_fbb, node_config, node_indexer));
 
@@ -630,7 +630,7 @@ TEST(PruneModelWeightsTest, KeepAllAllowsPartiallyTrainedAndQuantizedModels) {
     ABSL_ASSERT_OK_AND_ASSIGN(
         const auto node_indexer,
         BuildFeatureIndexerDataFromVectors(
-            keys, weights, FeatureIndexerHashFunction::XXHASH32, &node_fbb));
+            keys, weights, FeatureIndexerHashFunction::XXHASH32, node_fbb));
     node_fbb.Finish(CreateJapaneseFeatureExtractorData(node_fbb, node_config,
                                                        node_indexer));
 
@@ -690,7 +690,7 @@ TEST(PruneModelWeightsTest, KeepAllAllowsPartiallyTrainedAndQuantizedModels) {
         subako_nlp::BuildQuantizedFeatureIndexerData(
             keys, subako_nlp::quantization::QuantizationType::FIXED8,
             quantized_weights, codebook, FeatureIndexerHashFunction::XXHASH32,
-            &quant_node_fbb));
+            quant_node_fbb));
     quant_node_fbb.Finish(CreateJapaneseFeatureExtractorData(
         quant_node_fbb, node_config, quant_indexer));
 
@@ -724,7 +724,7 @@ TEST(PruneModelWeightsTest, RejectsLinearAccentModelMissingAccentScorer) {
   ABSL_ASSERT_OK_AND_ASSIGN(
       const auto node_indexer,
       BuildFeatureIndexerDataFromVectors(
-          keys, weights, FeatureIndexerHashFunction::XXHASH32, &node_fbb));
+          keys, weights, FeatureIndexerHashFunction::XXHASH32, node_fbb));
   node_fbb.Finish(
       CreateJapaneseFeatureExtractorData(node_fbb, node_config, node_indexer));
 

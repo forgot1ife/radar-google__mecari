@@ -895,7 +895,7 @@ TEST(MecariWebDemoEngineTest, LoadsCachedModelFromUnalignedBufferAndAnalyzes) {
       const auto indexer_offset,
       subako_nlp::BuildFeatureIndexerDataFromVectors(
           keys, weights, subako_nlp::FeatureIndexerHashFunction::FARMHASH32,
-          &node_fbb, cache_offset));
+          node_fbb, cache_offset));
   node_fbb.Finish(CreateJapaneseFeatureExtractorData(node_fbb, node_config,
                                                      indexer_offset));
 

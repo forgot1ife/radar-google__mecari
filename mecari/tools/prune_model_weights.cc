@@ -176,7 +176,7 @@ PruneFeatureIndexerData(float keep_ratio,
                                         *data.lookup_cache(), out_keys, fbb));
   }
   return subako_nlp::BuildFeatureIndexerDataFromVectors(
-      out_keys, out_weights, data.hash_fn(), &fbb, fb_cache);
+      out_keys, out_weights, data.hash_fn(), fbb, fb_cache);
 }
 
 template <typename ScorerDataT, typename CreateScorerFn>
