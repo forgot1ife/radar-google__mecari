@@ -94,6 +94,23 @@ absl::Status ResegmentSentence(const AnalyzerT& analyzer,
         failed_output_corpus);
   }
 
+  // OOV '*' fallback nodes matched against empty pronunciation are rewritten to
+  // kEmptyPron during compound re-segmentation. Emit them as LITERAL tokens so
+  // downstream training and evaluation do not turn them into synthetic
+  // constraint_dummy nodes or unfixable empty-vs-'*' mismatches.
+  using NodeT = typename AnalyzerT::lattice_type::value_type;
+  for (NodeT* node : nodes) {
+    if (node->has_attribute(NodeT::UNK_NODE) &&
+        node->has_attribute(NodeT::ANNOTATION_MATCH) &&
+        !node->has_attribute(NodeT::ANNOTATION_INSERTED) &&
+        !node->has_attribute(NodeT::LITERAL_NODE) &&
+        !node->has_attribute(NodeT::PASSTHROUGH_NODE) &&
+        !node->has_semiotic_type() && node->prons_eq(kEmptyPron)) {
+      node->remove_attribute(NodeT::ANNOTATION_MATCH);
+      node->add_attribute(NodeT::PARTIAL_NODE | NodeT::LITERAL_NODE);
+    }
+  }
+
   AnnotatedSentence full_sentence;
 
   ABSL_RETURN_IF_ERROR(PopulateAnalyzerResult(lattice->text(), nodes,

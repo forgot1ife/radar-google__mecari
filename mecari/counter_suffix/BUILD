@@ -233,8 +233,6 @@ cc_library(
         ":suffix_word_verbalizer",
         "//mecari:pron_type",
         "//mecari:text",
-        "//mecari/semiotic:japanese_number_factorization",
-        "//mecari/semiotic:japanese_number_verbalization",
         "//mecari/semiotic:japanese_numeric_spans",
         "//mecari/semiotic:japanese_semiotic_type",
         "@abseil-cpp//absl/container:flat_hash_map",
@@ -246,7 +244,6 @@ cc_library(
         "@abseil-cpp//absl/strings",
         "@abseil-cpp//absl/types:span",
         "@subako_nlp//subako_nlp/mallocator",
-        "@subako_nlp//subako_nlp/unicode:utf8_decode",
     ],
 )
 

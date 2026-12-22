@@ -323,8 +323,7 @@ bool VerbalizeFactor(
   } else {
     if (digit != 0 &&
         !(digit == 1 && factor == 1 /* factor 2 already handled above */)) {
-      add_part(pron_type == PronType::kProns ? kDigitsShort[digit]
-                                             : kDigitsShortReadings[digit]);
+      add_part(GetNativeDigitPron(digit, pron_type));
     }
     if (factor != 0) add_part(*GetPowerPron(factor, pron_type));
   }
@@ -725,26 +724,20 @@ VerbalizeDecimalFromDigits(DigitsSpan int_part_view, DigitsSpan frac_part_view,
       result.push_back(pron_type == PronType::kProns ? kZeroRei
                                                      : kZeroReiReading);
     } else {
-      result.push_back(pron_type == PronType::kProns
-                           ? kDigitsLong[digit]
-                           : kDigitsLongReadings[digit]);
+      result.push_back(GetNativeDigitPronLong(digit, pron_type));
     }
   }
 
   // Use short digit pron in the fractional part if there is only one digit.
   if (digits.size() == 1 && digits[0] != 0) {
-    result.back() = pron_type == PronType::kProns
-                        ? kDigitsShort[digits[0]]
-                        : kDigitsShortReadings[digits[0]];
+    result.back() = GetNativeDigitPron(digits[0], pron_type);
   }
   const auto last_digit = digits.empty() ? 0 : digits.back();
 
   if (!quantity.empty()) {
     // Sandhi between last fractional digit and the quantity:
     if (last_digit == 2 || last_digit == 5) {
-      result.back() = pron_type == PronType::kProns
-                          ? kDigitsShort[last_digit]
-                          : kDigitsShortReadings[last_digit];
+      result.back() = GetNativeDigitPron(last_digit, pron_type);
     } else if (absl::StartsWith(quantity, kHundredKanji) &&
                (last_digit == 3 || last_digit == 6 || last_digit == 8)) {
       result.back() = pron_type == PronType::kProns

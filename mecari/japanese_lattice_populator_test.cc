@@ -670,5 +670,60 @@ TEST_F(JapaneseLatticePopulatorTest, FindUnknownNodeTest) {
   EXPECT_EQ(V({"العَرَبِيَّة"}), extract_unks("العَرَبِيَّة"));
 }
 
+TEST_F(JapaneseLatticePopulatorTest, TenjiPopulatesPureSubMyriadKanjiOnly) {
+  JapaneseDictionaryBuilder builder;
+  ABSL_ASSERT_OK(builder.Add("千", "せん"));
+  ABSL_ASSERT_OK(builder.Add("百", "ひゃく"));
+  ABSL_ASSERT_OK(builder.Add("万", "まん"));
+  ABSL_ASSERT_OK(builder.Add("円", "えん"));
+  ABSL_ASSERT_OK(builder.Add("一", "いち"));
+  ABSL_ASSERT_OK(builder.Add("二", "に"));
+  ABSL_ASSERT_OK(builder.Add("〇", "ぜろ"));
+  ABSL_ASSERT_OK(builder.Add("六", "ろく"));
+  ABSL_ASSERT_OK(builder.Add("年", "ねん"));
+  BuildDictionary(builder);
+
+  // Mixed Arabic+Kanji powers stay split (千 and 百 are not semiotic nodes).
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("3千3百円"));
+    ABSL_ASSERT_OK(MakePopulator(&lattice, PronType::kTenji).PopulateNodes());
+    EXPECT_EQ(lattice.DebugString(),
+              "3 さん_0 0 1 UNK INTEGER\n"
+              "千 せん 1 2\n"
+              "3 さん_0 2 3 UNK INTEGER\n"
+              "百 ひゃく 3 4\n"
+              "円 えん 4 5\n");
+  }
+
+  // Myriad power 万 stays outside the semiotic span.
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("一万円"));
+    ABSL_ASSERT_OK(MakePopulator(&lattice, PronType::kTenji).PopulateNodes());
+    EXPECT_EQ(lattice.DebugString(),
+              "一 いち_2 0 1 INTEGER\n"
+              "万 まん 1 2\n"
+              "円 えん 2 3\n");
+  }
+
+  // Pure sub-myriad positional Kanji years get semiotic INTEGER/DIGITS* nodes.
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("二〇二六年"));
+    ABSL_ASSERT_OK(MakePopulator(&lattice, PronType::kTenji).PopulateNodes());
+    EXPECT_EQ(lattice.DebugString(),
+              "二 に 0 1\n"
+              "二〇二六 にせん_2 に_1 じゅー_1 ろく_2 0 4 UNK INTEGER\n"
+              "二〇二六 にー_1 ぜろ_1 にー_1 ろく_2 0 4 UNK DIGITS\n"
+              "二〇二六 にー_1 れい_1 にー_1 ろく_2 0 4 UNK DIGITS_ZERO_REI\n"
+              "二〇二六 にー_1 まる_0 にー_1 ろく_2 0 4 UNK DIGITS_ZERO_MARU\n"
+              "〇 ぜろ 1 2\n"
+              "二 に 2 3\n"
+              "六 ろく 3 4\n"
+              "年 ねん 4 5\n");
+  }
+}
+
 }  // namespace
 }  // namespace mecari

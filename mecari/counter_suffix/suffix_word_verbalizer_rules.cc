@@ -207,6 +207,7 @@ NumberSuffixEuphony ApplyRule(
   constexpr char kNana[] = "なな";
   constexpr char kHachi[] = "はち";
   constexpr char kSen[] = "せん";
+  constexpr char kZen[] = "ぜん";
   constexpr char kMan[] = "まん";
   constexpr char kNani[] = "なに";
   constexpr char kNann[] = "なん";
@@ -255,6 +256,7 @@ NumberSuffixEuphony ApplyRule(
       }
       case NumPronSuffix::SEN:
         if (absl::EndsWith(number_reading, kSen)) return apply(m, kSen);
+        if (absl::EndsWith(number_reading, kZen)) return apply(m, kZen);
         break;
       case NumPronSuffix::MAN:
         if (absl::EndsWith(number_reading, kMan)) return apply(m, kMan);

@@ -1141,6 +1141,7 @@ cc_library(
         "//mecari/mecab_mozc:japanese_node_mecab",
         "//mecari/mecab_mozc:mecab_context_info",
         "//mecari/semiotic:japanese_ascii_verbalization",
+        "//mecari/semiotic:japanese_numeric_spans",
         "//mecari/semiotic:japanese_populate_base_prefixed_digits",
         "//mecari/semiotic:japanese_populate_dates",
         "//mecari/semiotic:japanese_populate_fractions",

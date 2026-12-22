@@ -393,5 +393,148 @@ TEST_F(JapaneseApplyNumberSuffixTest, TenjiExceptionRuleSufWithPron) {
             "巻 まき 1 2\n");
 }
 
+TEST_F(JapaneseApplyNumberSuffixTest, TenjiKanjiPowerAndSemioticSandhi) {
+  counter_suffix::fbsproto::SuffixWordVerbalizerRules rules =
+      ParseTextProtoOrDie(R"pb(
+        unidic_category_rule {
+          category: "ホ混合"
+          num_pron { val: SAN suf: VOICE }
+          num_pron { val: JYUU sokuon: true suf: DEVOICE }
+          num_pron { val: HYAKU sokuon: true suf: DEVOICE }
+          num_pron { val: SEN suf: VOICE }
+          num_pron { val: MAN suf: VOICE }
+        }
+        unidic_category_rule {
+          category: "ハ半濁"
+          num_pron { val: SEN suf: DEVOICE }
+        }
+      )pb");
+  SuffixWordMapBuilder map_builder{PronType::kTenji};
+  map_builder.Add("本", "ほん", "ホ混合", "", "");
+  map_builder.Add("発", "はつ", "ハ半濁", "", "");
+  const SuffixWordVerbalizer verbalizer(
+      BuildData(map_builder, rules, PronType::kTenji));
+  ABSL_ASSERT_OK(verbalizer.status());
+
+  // Non-semiotic Kanji power nodes (e.g. `十` in `2十本`, `百` in `3百本`,
+  // `千` in `2千本`/`3千本`/`3千発`, `万` in `一万本`) still trigger counter
+  // sandhi in Tenji mode.
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("2十本"));
+    InsertNode(&lattice, 0, 1, "に", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 1, 2, "じゅー");
+    InsertNode(&lattice, 2, 3, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "2 に 0 1 INTEGER\n"
+              "十 じゅー 1 2\n"
+              "十 じゅっ 1 2 COUNTER_SANDHI_NUM\n"
+              "本 ほん 2 3 <- 十 じゅー\n"
+              "本 ぽん 2 3 COUNTER_SANDHI_SUF <- 十 じゅっ\n");
+  }
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("3百本"));
+    InsertNode(&lattice, 0, 1, "さん", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 1, 2, "びゃく");
+    InsertNode(&lattice, 2, 3, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "3 さん 0 1 INTEGER\n"
+              "百 びゃく 1 2\n"
+              "百 びゃっ 1 2 COUNTER_SANDHI_NUM\n"
+              "本 ほん 2 3 <- 百 びゃく\n"
+              "本 ぽん 2 3 COUNTER_SANDHI_SUF <- 百 びゃっ\n");
+  }
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("2千本"));
+    InsertNode(&lattice, 0, 1, "に", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 1, 2, "せん");
+    InsertNode(&lattice, 2, 3, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "2 に 0 1 INTEGER\n"
+              "千 せん 1 2\n"
+              "本 ほん 2 3\n"
+              "本 ぼん 2 3 COUNTER_SANDHI_SUF\n");
+  }
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("3千本"));
+    InsertNode(&lattice, 0, 1, "さん", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 1, 2, "ぜん");
+    InsertNode(&lattice, 2, 3, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "3 さん 0 1 INTEGER\n"
+              "千 ぜん 1 2\n"
+              "本 ほん 2 3\n"
+              "本 ぼん 2 3 COUNTER_SANDHI_SUF\n");
+  }
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("3千発"));
+    InsertNode(&lattice, 0, 1, "さん", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 1, 2, "ぜん");
+    InsertNode(&lattice, 2, 3, "はつ");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "3 さん 0 1 INTEGER\n"
+              "千 ぜん 1 2\n"
+              "発 はつ 2 3\n"
+              "発 ぱつ 2 3 COUNTER_SANDHI_SUF\n");
+  }
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("3000本"));
+    InsertNode(&lattice, 0, 4, "さんぜん", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 4, 5, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "3000 さんぜん 0 4 INTEGER\n"
+              "本 ほん 4 5\n"
+              "本 ぼん 4 5 COUNTER_SANDHI_SUF\n");
+  }
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("一万本"));
+    InsertNode(&lattice, 0, 1, "いち", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 1, 2, "まん");
+    InsertNode(&lattice, 2, 3, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "一 いち 0 1 INTEGER\n"
+              "万 まん 1 2\n"
+              "本 ほん 2 3\n"
+              "本 ぼん 2 3 COUNTER_SANDHI_SUF\n");
+  }
+
+  // Non-semiotic single Kanji digit nodes no longer trigger the fallback (pure
+  // sub-myriad Kanji digits are populated as semiotic INTEGER nodes instead).
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("三本"));
+    InsertNode(&lattice, 0, 1, "さん");
+    InsertNode(&lattice, 1, 2, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "三 さん 0 1\n"
+              "本 ほん 1 2\n");
+  }
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("三本"));
+    InsertNode(&lattice, 0, 1, "さん", JapaneseSemioticType::INTEGER);
+    InsertNode(&lattice, 1, 2, "ほん");
+    ABSL_ASSERT_OK(ApplyNumberSuffix(verbalizer, PronType::kTenji, &lattice));
+    EXPECT_EQ(lattice.DebugString(),
+              "三 さん 0 1 INTEGER\n"
+              "本 ほん 1 2\n"
+              "本 ぼん 1 2 COUNTER_SANDHI_SUF\n");
+  }
+}
+
 }  // namespace
 }  // namespace mecari

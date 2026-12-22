@@ -70,7 +70,7 @@ class NumberPopulator : BaseLatticePopulator<LatticeT> {
         }
       } else if (!span.digits.empty()) {
         if (span.verbalizable_as_cardinal() ||
-            span.is_two_digits_with_leading_zero()) {
+            (!span.has_kanji() && span.is_two_digits_with_leading_zero())) {
           PopulateCardinal(span);
         }
         if (!span.has_kanji_power && span.group_separator != U' ') {

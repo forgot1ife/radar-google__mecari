@@ -52,12 +52,18 @@ using ::subako_nlp::text_matchers::MatchFrom;
 using ::subako_nlp::text_matchers::Not;
 using ::subako_nlp::text_matchers::Seq;
 
+bool IsSubMyriadKanjiPower(char32_t code_point) {
+  const int power = ToKanjiPower(code_point);
+  return power != -1 && power < 4;
+}
+
 // Returns the next span of Arabic digits and/or Kanji numbers.
 NumericSpan FindNextNumber(const TextSlice& text,
                            const JapaneseCharacterCategories& char_categories,
-                           int from, bool allow_kanji) {
+                           int from, KanjiNumbersMode kanji_numbers_mode) {
   NumericSpan result;
   const int len = text.size();
+  const bool allow_kanji = kanji_numbers_mode != KanjiNumbersMode::kNone;
   int begin = -1;
   for (int i = from; i < len; ++i) {
     const char32_t code_point = text.code_point(i);
@@ -65,18 +71,47 @@ NumericSpan FindNextNumber(const TextSlice& text,
         (allow_kanji && IsKanjiDigit(code_point))) {
       begin = i;
       break;
-    } else if (allow_kanji) {
-      const int power = ToKanjiPower(code_point);
-      // Powers greater than 4 without preceding numbers are not allowed.
-      if (power != -1 && power < 4) {
-        begin = i;
-        break;
+    } else if (allow_kanji && IsSubMyriadKanjiPower(code_point)) {
+      // Powers >= 10^4 without preceding numbers are not allowed. In
+      // kPureSubMyriadOnly, also skip sub-myriad powers immediately after an
+      // Arabic digit (e.g. `3千3百円`, `3千万`).
+      if (kanji_numbers_mode == KanjiNumbersMode::kPureSubMyriadOnly && i > 0 &&
+          IsArabicDigit(text.code_point(i - 1))) {
+        continue;
       }
+      begin = i;
+      break;
     }
   }
   if (begin == -1) return result;
   result.span.begin = begin;
   result.span.begin_ws = char_categories.FindLastPrecedingSpace(begin);
+
+  if (kanji_numbers_mode == KanjiNumbersMode::kPureSubMyriadOnly) {
+    if (IsArabicDigit(text.code_point(begin))) {
+      for (int i = begin + 1; i < len; ++i) {
+        if (!IsArabicDigit(text.code_point(i))) {
+          result.span.end = i;
+          return result;
+        }
+      }
+      result.span.end = len;
+      return result;
+    }
+    for (int i = begin; i < len; ++i) {
+      const char32_t code_point = text.code_point(i);
+      if (IsKanjiDigit(code_point)) {
+        result.has_kanji_digit = true;
+      } else if (IsSubMyriadKanjiPower(code_point)) {
+        result.has_kanji_power = true;
+      } else {
+        result.span.end = i;
+        return result;
+      }
+    }
+    result.span.end = len;
+    return result;
+  }
 
   bool has_arabic_digit = false;
   for (int i = begin; i < len; ++i) {
@@ -202,17 +237,63 @@ void AnalyzeMixedKanjiNumericSpan(const TextSlice& text,
   }
 }
 
-void AnalyzeSpan(const TextSlice& text, NumericSpan* num_span) {
-  if (num_span->has_kanji()) {
-    AnalyzeMixedKanjiNumericSpan(text, num_span);
+Digits ParsePureSubMyriadKanjiDigits(const TextSlice& text,
+                                     const NumericSpan& num_span) {
+  Digits digits;
+  if (!num_span.has_kanji_power) {
+    for (std::size_t i = num_span.span.begin; i < num_span.span.end; ++i) {
+      const int digit = ToKanjiDigit(text.code_point(i));
+      if (digit == -1) return {};
+      digits.push_back(digit);
+    }
+    return digits;
+  }
+
+  // Strictly parse a sub-myriad place-value Kanji numeral in [1, 9999] with
+  // strictly descending powers (千 > 百 > 十), at most one non-zero digit
+  // before each power, and at most one trailing non-zero digit.
+  static constexpr int kPower10[] = {1, 10, 100, 1000};
+  int value = 0;
+  int last_power = 4;
+  int pending_digit = -1;
+  for (std::size_t i = num_span.span.begin; i < num_span.span.end; ++i) {
+    const char32_t cp = text.code_point(i);
+    if (const int digit = ToKanjiDigit(cp); digit != -1) {
+      if (digit == 0 || pending_digit != -1) return {};
+      pending_digit = digit;
+    } else if (const int power = ToKanjiPower(cp); power != -1 && power < 4) {
+      if (power >= last_power) return {};
+      const int coeff = pending_digit == -1 ? 1 : pending_digit;
+      value += coeff * kPower10[power];
+      pending_digit = -1;
+      last_power = power;
+    } else {
+      return {};
+    }
+  }
+  if (pending_digit != -1) value += pending_digit;
+  if (value <= 0) return {};
+  for (int v = value; v > 0; v /= 10) digits.push_back(v % 10);
+  absl::c_reverse(digits);
+  return digits;
+}
+
+void AnalyzeSpan(const TextSlice& text, NumericSpan& num_span,
+                 KanjiNumbersMode kanji_numbers_mode) {
+  if (num_span.has_kanji()) {
+    if (kanji_numbers_mode == KanjiNumbersMode::kPureSubMyriadOnly) {
+      num_span.digits = ParsePureSubMyriadKanjiDigits(text, num_span);
+    } else {
+      AnalyzeMixedKanjiNumericSpan(text, &num_span);
+    }
   } else {
-    AnalyzeArabicNumericSpan(text, num_span);
+    AnalyzeArabicNumericSpan(text, &num_span);
   }
 }
 
 void MergeDigitSeparatorGroups(const TextSlice& text,
-                               std::vector<NumericSpan>* spans_ptr) {
-  std::vector<NumericSpan>& spans = *spans_ptr;
+                               KanjiNumbersMode kanji_numbers_mode,
+                               std::vector<NumericSpan>& spans) {
   if (spans.size() <= 1) return;
 
   // Merge consecutive spans if the digit group separator positions seem valid.
@@ -241,7 +322,7 @@ void MergeDigitSeparatorGroups(const TextSlice& text,
 
     if (!DigitGroupSeparatorsAreValid(text, sequence)) return;
     NumericSpan mergedSpan = MergeSpans(sequence);
-    AnalyzeSpan(text, &mergedSpan);
+    AnalyzeSpan(text, mergedSpan, kanji_numbers_mode);
     if (mergedSpan.digits.empty()) return;
 
     // Preserve existing spans for ambiguous cases.
@@ -268,12 +349,16 @@ void MergeDigitSeparatorGroups(const TextSlice& text,
     const char32_t next_separator = spans[end - 1].next_code_point(text);
     const bool are_consecutive =
         AreConsecutiveWithSeparator(spans[end - 1], spans[end]);
-    if (!are_consecutive || separator != next_separator ||
+    const bool skip_kanji =
+        kanji_numbers_mode == KanjiNumbersMode::kPureSubMyriadOnly &&
+        (spans[end - 1].has_kanji() || spans[end].has_kanji());
+    if (!are_consecutive || skip_kanji || separator != next_separator ||
         !IsDigitGroupSeparator(separator)) {
       process_consecutive(begin, end, separator, prev_separator);
-      prev_separator = are_consecutive ? next_separator : U'\0';
+      prev_separator =
+          (are_consecutive && !skip_kanji) ? next_separator : U'\0';
       begin = end;
-      if (!are_consecutive || next_separator != U'.') {
+      if (!are_consecutive || skip_kanji || next_separator != U'.') {
         // Allow a different separator.
         separator = spans[end].next_code_point(text);
       }
@@ -334,12 +419,17 @@ int ValidateDecimalFractionAndFindQuantity(const TextSlice& text,
   return -1;
 }
 
-void DetectDecimals(const TextSlice& text,
-                    std::vector<NumericSpan>* num_spans) {
-  absl::FixedArray<int> decimal_fracs(num_spans->size());
+void DetectDecimals(const TextSlice& text, KanjiNumbersMode kanji_numbers_mode,
+                    std::vector<NumericSpan>& num_spans) {
+  absl::FixedArray<int> decimal_fracs(num_spans.size());
   decimal_fracs[0] = -1;
-  for (int i = 1; i < num_spans->size(); ++i) {
-    auto& num_span = (*num_spans)[i];
+  for (int i = 1; i < num_spans.size(); ++i) {
+    auto& num_span = num_spans[i];
+    if (kanji_numbers_mode == KanjiNumbersMode::kPureSubMyriadOnly &&
+        num_span.has_kanji()) {
+      decimal_fracs[i] = -1;
+      continue;
+    }
     const int quantity_start =
         ValidateDecimalFractionAndFindQuantity(text, num_span);
 
@@ -361,10 +451,12 @@ void DetectDecimals(const TextSlice& text,
     }
   }
 
-  for (int i = 0; i < num_spans->size() - 1; ++i) {
-    auto& num_span = (*num_spans)[i];
-    auto& next_num_span = (*num_spans)[i + 1];
+  for (int i = 0; i < num_spans.size() - 1; ++i) {
+    auto& num_span = num_spans[i];
+    auto& next_num_span = num_spans[i + 1];
     const bool is_decimal_int_span =
+        !(kanji_numbers_mode == KanjiNumbersMode::kPureSubMyriadOnly &&
+          num_span.has_kanji()) &&
         num_span.verbalizable_as_cardinal() &&
         // Is not a decimal fraction span:
         decimal_fracs[i] == -1 &&
@@ -419,6 +511,7 @@ void DeleteSpansStartingWithDecimalFraction(const TextSlice& text,
 
 void FixupMixedKanjiSpans(const TextSlice& full_text,
                           const JapaneseCharacterCategories& char_categories,
+                          KanjiNumbersMode kanji_numbers_mode,
                           std::vector<NumericSpan>& spans) {
   const size_t original_size = spans.size();
   bool changed = false;
@@ -431,7 +524,7 @@ void FixupMixedKanjiSpans(const TextSlice& full_text,
     const TextSlice text = full_text.slice(0, spans[i].span.end);
     for (NumericSpan cur{Span{0, 0, spans[i].span.begin_ws}};
          (cur = FindNextNumber(text, char_categories, cur.span.end,
-                               /*allow_kanji=*/false))
+                               KanjiNumbersMode::kNone))
              .span.found();) {
       if (cur.span.end < text.size()) {
         const char32_t next_code_point = text.code_point(cur.span.end);
@@ -452,19 +545,20 @@ void FixupMixedKanjiSpans(const TextSlice& full_text,
   MarkDuplicateSpansForRemoval(absl::MakeSpan(spans));
   DeleteRemovedSpans(spans);
   if (spans.empty()) return;
-  MergeDigitSeparatorGroups(full_text, &spans);
+  MergeDigitSeparatorGroups(full_text, kanji_numbers_mode, spans);
   for (NumericSpan& span : spans) {
     if (!span.span.found() || !span.digits.empty()) continue;
-    AnalyzeSpan(full_text, &span);
+    AnalyzeSpan(full_text, span, kanji_numbers_mode);
   }
-  DetectDecimals(full_text, &spans);
+  DetectDecimals(full_text, kanji_numbers_mode, spans);
   DeleteSpansStartingWithDecimalFraction(full_text, spans);
   SortSpans(spans);
 }
 
 void SplitOptionalSpans(const TextSlice& text,
                         const JapaneseCharacterCategories& char_categories,
-                        bool allow_kanji, std::vector<NumericSpan>& spans) {
+                        KanjiNumbersMode kanji_numbers_mode,
+                        std::vector<NumericSpan>& spans) {
   // The Kei power (京) is also a character frequently used in normal words.
   // Thus, the kei span must be optional.
   const std::size_t initial_size = spans.size();
@@ -473,9 +567,9 @@ void SplitOptionalSpans(const TextSlice& text,
     if (text.code_point(span.span.end - 1) != U'京') continue;
     NumericSpan new_span =
         FindNextNumber(text.slice(0, span.span.end - 1), char_categories,
-                       span.span.begin_ws, allow_kanji);
+                       span.span.begin_ws, kanji_numbers_mode);
     if (!new_span.span.found()) continue;
-    AnalyzeSpan(text, &new_span);
+    AnalyzeSpan(text, new_span, kanji_numbers_mode);
     spans.push_back(std::move(new_span));
   }
 }
@@ -484,12 +578,11 @@ void SplitOptionalSpans(const TextSlice& text,
 
 std::vector<NumericSpan> FindNumericSpans(
     const TextSlice& text, const JapaneseCharacterCategories& char_categories,
-    bool allow_kanji_numbers) {
+    KanjiNumbersMode kanji_numbers_mode) {
   std::vector<NumericSpan> spans;
-  for (NumericSpan cur;
-       (cur = FindNextNumber(text, char_categories, cur.span.end,
-                             /*allow_kanji=*/allow_kanji_numbers))
-           .span.found();) {
+  for (NumericSpan cur; (cur = FindNextNumber(text, char_categories,
+                                              cur.span.end, kanji_numbers_mode))
+                            .span.found();) {
     if (cur.span.end < text.size()) {
       const char32_t next_code_point = text.code_point(cur.span.end);
       if (mecari_util::IsCombiningMark(next_code_point) ||
@@ -500,13 +593,13 @@ std::vector<NumericSpan> FindNumericSpans(
     spans.push_back(cur);
   }
   if (spans.empty()) return spans;
-  MergeDigitSeparatorGroups(text, &spans);
-  for (auto& span : spans) AnalyzeSpan(text, &span);
-  SplitOptionalSpans(text, char_categories, allow_kanji_numbers, spans);
+  MergeDigitSeparatorGroups(text, kanji_numbers_mode, spans);
+  for (auto& span : spans) AnalyzeSpan(text, span, kanji_numbers_mode);
+  SplitOptionalSpans(text, char_categories, kanji_numbers_mode, spans);
   SortSpans(spans);
-  DetectDecimals(text, &spans);
+  DetectDecimals(text, kanji_numbers_mode, spans);
   DeleteSpansStartingWithDecimalFraction(text, spans);
-  FixupMixedKanjiSpans(text, char_categories, spans);
+  FixupMixedKanjiSpans(text, char_categories, kanji_numbers_mode, spans);
   return spans;
 }
 

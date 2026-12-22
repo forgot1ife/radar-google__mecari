@@ -36,10 +36,12 @@ class JapaneseNumericSpansTest : public ::testing::Test {
  protected:
   JapaneseNumericSpansTest() = default;
 
-  std::vector<std::string> NumericSpans(absl::string_view input) {
+  std::vector<std::string> NumericSpans(
+      absl::string_view input,
+      KanjiNumbersMode kanji_numbers_mode = KanjiNumbersMode::kAll) {
     CHECK_OK(text_.Set(input));
     const auto text_slice = TextSlice{text_};
-    const auto spans = FindNumericSpans(text_slice);
+    const auto spans = FindNumericSpans(text_slice, kanji_numbers_mode);
     std::vector<std::string> result;
     result.reserve(spans.size());
     for (const auto& span : spans) {
@@ -400,6 +402,113 @@ TEST_F(JapaneseNumericSpansTest, TestDecimalOku) {
   EXPECT_THAT(NumericSpans("1.25億米ドル"),
               ElementsAre("[1] 1 is_decimal_int",
                           "[25億] 25 has_kanji_power is_decimal_frac(億)"));
+}
+
+TEST_F(JapaneseNumericSpansTest, TestKanjiNumbersModeNone) {
+  constexpr auto kNone = KanjiNumbersMode::kNone;
+  EXPECT_THAT(NumericSpans("五人", kNone), IsEmpty());
+  EXPECT_THAT(NumericSpans("三百五十五", kNone), IsEmpty());
+  EXPECT_THAT(NumericSpans("3千3百円", kNone), ElementsAre("[3] 3", "[3] 3"));
+  EXPECT_THAT(NumericSpans("2.5万", kNone),
+              ElementsAre("[2] 2 is_decimal_int", "[5] 5 is_decimal_frac"));
+  EXPECT_THAT(NumericSpans("12,345", kNone),
+              ElementsAre("[12,345] 12345 group_separator=[,]"));
+}
+
+TEST_F(JapaneseNumericSpansTest, TestPureSubMyriadOnly) {
+  constexpr auto kPure = KanjiNumbersMode::kPureSubMyriadOnly;
+
+  // Pure sub-myriad place-value and positional Kanji numerals.
+  EXPECT_THAT(NumericSpans("五人", kPure),
+              ElementsAre("[五] 5 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("十", kPure),
+              ElementsAre("[十] 10 has_kanji_power"));
+  EXPECT_THAT(NumericSpans("十九世紀", kPure),
+              ElementsAre("[十九] 19 has_kanji_digit has_kanji_power"));
+  EXPECT_THAT(NumericSpans("三百五十五", kPure),
+              ElementsAre("[三百五十五] 355 has_kanji_digit has_kanji_power"));
+  EXPECT_THAT(
+      NumericSpans("弐千参百四拾五", kPure),
+      ElementsAre("[弐千参百四拾五] 2345 has_kanji_digit has_kanji_power"));
+  EXPECT_THAT(NumericSpans("一九世紀", kPure),
+              ElementsAre("[一九] 19 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("一九四五年", kPure),
+              ElementsAre("[一九四五] 1945 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("二〇二六年", kPure),
+              ElementsAre("[二〇二六] 2026 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("二〇〇一年", kPure),
+              ElementsAre("[二〇〇一] 2001 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("〇三", kPure),
+              ElementsAre("[〇三] 03 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("〇〇さん", kPure),
+              ElementsAre("[〇〇] 00 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("〇", kPure), ElementsAre("[〇] 0 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("零", kPure), ElementsAre("[零] 0 has_kanji_digit"));
+
+  // Myriad powers are excluded so only sub-myriad blocks are populated.
+  EXPECT_THAT(NumericSpans("一万円", kPure),
+              ElementsAre("[一] 1 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("三千万", kPure),
+              ElementsAre("[三千] 3000 has_kanji_digit has_kanji_power"));
+  EXPECT_THAT(NumericSpans("二万千二十四", kPure),
+              ElementsAre("[二] 2 has_kanji_digit",
+                          "[千二十四] 1024 has_kanji_digit has_kanji_power"));
+  EXPECT_THAT(NumericSpans("1万円", kPure), ElementsAre("[1] 1"));
+  EXPECT_THAT(NumericSpans("万億兆京", kPure), IsEmpty());
+
+  // Mixed Arabic+Kanji spans are never merged, and sub-myriad powers directly
+  // after Arabic digits are skipped.
+  EXPECT_THAT(NumericSpans("3千3百円", kPure), ElementsAre("[3] 3", "[3] 3"));
+  EXPECT_THAT(NumericSpans("3千万", kPure), ElementsAre("[3] 3"));
+  EXPECT_THAT(NumericSpans("2.5万", kPure),
+              ElementsAre("[2] 2 is_decimal_int", "[5] 5 is_decimal_frac"));
+  EXPECT_THAT(NumericSpans("2.5千", kPure),
+              ElementsAre("[2] 2 is_decimal_int", "[5] 5 is_decimal_frac"));
+  EXPECT_THAT(NumericSpans("三1", kPure),
+              ElementsAre("[三] 3 has_kanji_digit", "[1] 1"));
+  EXPECT_THAT(NumericSpans("1三", kPure),
+              ElementsAre("[1] 1", "[三] 3 has_kanji_digit"));
+
+  // Arabic decimals and digit group separators still work, while Kanji spans
+  // are never merged across separators or middle-dots.
+  EXPECT_THAT(NumericSpans("12,345", kPure),
+              ElementsAre("[12,345] 12345 group_separator=[,]"));
+  EXPECT_THAT(NumericSpans("10・2%", kPure),
+              ElementsAre("[10] 10 is_decimal_int", "[2] 2 is_decimal_frac"));
+  EXPECT_THAT(
+      NumericSpans("二・二六事件", kPure),
+      ElementsAre("[二] 2 has_kanji_digit", "[二六] 26 has_kanji_digit"));
+  EXPECT_THAT(
+      NumericSpans("五・一五事件", kPure),
+      ElementsAre("[五] 5 has_kanji_digit", "[一五] 15 has_kanji_digit"));
+  EXPECT_THAT(
+      NumericSpans("一、〇〇〇", kPure),
+      ElementsAre("[一] 1 has_kanji_digit", "[〇〇〇] 000 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("1、〇〇〇", kPure),
+              ElementsAre("[1] 1", "[〇〇〇] 000 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("一.5", kPure),
+              ElementsAre("[一] 1 has_kanji_digit", "[5] 5"));
+  EXPECT_THAT(NumericSpans("1.五", kPure),
+              ElementsAre("[1] 1", "[五] 5 has_kanji_digit"));
+  EXPECT_THAT(NumericSpans("一.12,345", kPure),
+              ElementsAre("[一] 1 has_kanji_digit",
+                          "[12,345] 12345 group_separator=[,]"));
+  EXPECT_THAT(NumericSpans("一、12,345", kPure),
+              ElementsAre("[一] 1 has_kanji_digit",
+                          "[12,345] 12345 group_separator=[,]"));
+  EXPECT_THAT(NumericSpans("1.5 百千", kPure),
+              ElementsAre("[1] 1 is_decimal_int", "[5] 5 is_decimal_frac"));
+  EXPECT_THAT(NumericSpans("12,345 百千", kPure),
+              ElementsAre("[12,345] 12345 group_separator=[,]"));
+
+  // Invalid sub-myriad place-value sequences are dropped.
+  EXPECT_THAT(NumericSpans("五六百", kPure), IsEmpty());
+  EXPECT_THAT(NumericSpans("一二百", kPure), IsEmpty());
+  EXPECT_THAT(NumericSpans("百千", kPure), IsEmpty());
+  EXPECT_THAT(NumericSpans("十十", kPure), IsEmpty());
+  EXPECT_THAT(NumericSpans("百二三", kPure), IsEmpty());
+  EXPECT_THAT(NumericSpans("百〇五", kPure), IsEmpty());
+  EXPECT_THAT(NumericSpans("〇十", kPure), IsEmpty());
 }
 
 }  // namespace

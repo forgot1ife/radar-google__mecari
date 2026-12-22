@@ -32,9 +32,12 @@ using Node = BaseJapaneseNode<BaseJapaneseSubNode>;
 using Allocator = BaseJapaneseLatticeAllocator<Node>;
 class Lattice : public BaseJapaneseLattice<Lattice, Node, Allocator> {};
 
-void PopulateNumbers(Lattice* lattice, PronType pron_type = PronType::kProns) {
+void PopulateNumbers(
+    Lattice* lattice, PronType pron_type = PronType::kProns,
+    KanjiNumbersMode kanji_numbers_mode = KanjiNumbersMode::kAll) {
   SemioticLatticePopulator<Lattice> semiotic_populator(lattice, pron_type);
-  PopulateNumbers(FindNumericSpans(lattice->text()), &semiotic_populator);
+  PopulateNumbers(FindNumericSpans(lattice->text(), kanji_numbers_mode),
+                  &semiotic_populator);
   semiotic_populator.Finish();
 }
 
@@ -178,11 +181,48 @@ TEST(JapanesePopulateNumbersTest, TestMixedArabicKanjiDecimal) {
 TEST(JapanesePopulateNumbersTest, TenjiSkipsEnglishDigits) {
   Lattice lattice;
   ABSL_ASSERT_OK(lattice.SetText("1/2"));
-  PopulateNumbers(&lattice, PronType::kTenji);
+  PopulateNumbers(&lattice, PronType::kTenji,
+                  KanjiNumbersMode::kPureSubMyriadOnly);
   EXPECT_EQ(lattice.DebugString(),
             "1 いち_2 0 1 UNK INTEGER\n"
             "2 に_1 2 3 UNK INTEGER\n"
             "2 にー_1 2 3 UNK DIGITS\n");
+}
+
+TEST(JapanesePopulateNumbersTest, TenjiPureSubMyriadKanjiNumbers) {
+  {
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("十九 二〇二六"));
+    PopulateNumbers(&lattice, PronType::kTenji,
+                    KanjiNumbersMode::kPureSubMyriadOnly);
+    EXPECT_EQ(
+        lattice.DebugString(),
+        "十九 じゅー_1 きゅー_1 0 2 UNK INTEGER\n"
+        "二〇二六 にせん_2 に_1 じゅー_1 ろく_2 2 7 UNK INTEGER\n"
+        "二〇二六 にー_1 ぜろ_1 にー_1 ろく_2 2 7 UNK DIGITS\n"
+        "二〇二六 にー_1 れい_1 にー_1 ろく_2 2 7 UNK DIGITS_ZERO_REI\n"
+        "二〇二六 にー_1 まる_0 にー_1 ろく_2 2 7 UNK DIGITS_ZERO_MARU\n");
+  }
+  {
+    // Leading-zero two-digit Kanji spans populate DIGITS* only, not INTEGER.
+    Lattice lattice;
+    ABSL_ASSERT_OK(lattice.SetText("〇〇 〇二 〇三"));
+    PopulateNumbers(&lattice, PronType::kTenji,
+                    KanjiNumbersMode::kPureSubMyriadOnly);
+    EXPECT_EQ(lattice.DebugString(),
+              "〇〇 ぜろ_1 ぜろ_1 0 2 UNK DIGITS\n"
+              "〇〇 れい_1 れい_1 0 2 UNK DIGITS_ZERO_REI\n"
+              "〇〇 まる_0 まる_0 0 2 UNK DIGITS_ZERO_MARU\n"
+              "〇二 ぜろ_1 にー_1 2 5 UNK DIGITS\n"
+              "〇二 ぜろ_1 に_1 2 5 UNK DIGITS_S\n"
+              "〇二 れい_1 にー_1 2 5 UNK DIGITS_ZERO_REI\n"
+              "〇二 れい_1 に_1 2 5 UNK DIGITS_ZERO_REI_S\n"
+              "〇二 まる_0 にー_1 2 5 UNK DIGITS_ZERO_MARU\n"
+              "〇二 まる_0 に_1 2 5 UNK DIGITS_ZERO_MARU_S\n"
+              "〇三 ぜろ_1 さん_0 5 8 UNK DIGITS\n"
+              "〇三 れい_1 さん_0 5 8 UNK DIGITS_ZERO_REI\n"
+              "〇三 まる_0 さん_0 5 8 UNK DIGITS_ZERO_MARU\n");
+  }
 }
 
 }  // namespace

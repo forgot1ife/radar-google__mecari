@@ -126,5 +126,169 @@ TEST(ResegmentSentenceTest, Basic2) {
   EXPECT_THAT(failed, EqualsProto(R"pb()pb"));
 }
 
+TEST(ResegmentSentenceTest, OovEmptyPronEmitsLiteralToken) {
+  const AnnotatedSentence input_sentence = ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "Dr"
+      pron_parts { pron: "どくたー" }
+    }
+    tokens {
+      surface: "†"
+      pron_parts { pron: "∅" }
+    }
+    tokens {
+      surface: "‡"
+      pron_parts { pron: "∅" }
+    }
+    tokens {
+      surface: "カー"
+      pron_parts { pron: "かー" }
+    }
+  )pb");
+  TrainingCorpus output, failed;
+  ABSL_ASSERT_OK(ResegmentSentence(TestAnalyzer(), input_sentence, "",
+                                   /*fallback_without_accents=*/false, &output,
+                                   &failed));
+  EXPECT_THAT(output, EqualsProto(R"pb(
+                sentences {
+                  tokens {
+                    surface: "Dr"
+                    pron_parts { pron: "どくたー" lex_accent_type: 1 }
+                    summary: "Dr†‡カー:どくたー ∅ ∅ かー"
+                  }
+                  tokens {
+                    surface: "†‡"
+                    pron_parts { pron: "*" }
+                    token_type: LITERAL
+                  }
+                  tokens {
+                    surface: "カー"
+                    pron_parts { pron: "かー" lex_accent_type: 1 }
+                  }
+                }
+              )pb"));
+  EXPECT_THAT(failed, EqualsProto(R"pb()pb"));
+}
+
+TEST(ResegmentSentenceTest, OovImplicitEmptyPronInCompoundEmitsLiteralToken) {
+  const AnnotatedSentence input_sentence = ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "Dr†カー"
+      pron_parts { pron: "どくたー" }
+      pron_parts { pron: "かー" }
+    }
+  )pb");
+  TrainingCorpus output, failed;
+  ABSL_ASSERT_OK(ResegmentSentence(TestAnalyzer(), input_sentence, "",
+                                   /*fallback_without_accents=*/false, &output,
+                                   &failed));
+  EXPECT_THAT(output, EqualsProto(R"pb(
+                sentences {
+                  tokens {
+                    surface: "Dr"
+                    pron_parts { pron: "どくたー" lex_accent_type: 1 }
+                    summary: "Dr†カー:どくたー かー"
+                  }
+                  tokens {
+                    surface: "†"
+                    pron_parts { pron: "*" }
+                    token_type: LITERAL
+                  }
+                  tokens {
+                    surface: "カー"
+                    pron_parts { pron: "かー" lex_accent_type: 1 }
+                  }
+                }
+              )pb"));
+  EXPECT_THAT(failed, EqualsProto(R"pb()pb"));
+}
+
+TEST(ResegmentSentenceTest, DictionaryEmptyPronStaysToken) {
+  const AnnotatedSentence input_sentence = ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "Dr"
+      pron_parts { pron: "どくたー" }
+    }
+    tokens {
+      surface: "・"
+      pron_parts { pron: "∅" }
+    }
+    tokens {
+      surface: "カー"
+      pron_parts { pron: "かー" }
+    }
+  )pb");
+  TrainingCorpus output, failed;
+  ABSL_ASSERT_OK(ResegmentSentence(TestAnalyzer(), input_sentence, "",
+                                   /*fallback_without_accents=*/false, &output,
+                                   &failed));
+  EXPECT_THAT(output, EqualsProto(R"pb(
+                sentences {
+                  tokens {
+                    surface: "Dr"
+                    pron_parts { pron: "どくたー" lex_accent_type: 1 }
+                    summary: "Dr・カー:どくたー ∅ かー"
+                  }
+                  tokens {
+                    surface: "・"
+                    pron_parts { pron: "∅" }
+                  }
+                  tokens {
+                    surface: "カー"
+                    pron_parts { pron: "かー" lex_accent_type: 1 }
+                  }
+                }
+              )pb"));
+  EXPECT_THAT(failed, EqualsProto(R"pb()pb"));
+}
+
+TEST(ResegmentSentenceTest, FailedEmptyPronCompoundStillFails) {
+  const AnnotatedSentence input_sentence = ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "Drカー"
+      pron_parts { pron: "∅" }
+    }
+  )pb");
+  TrainingCorpus output, failed;
+  ABSL_ASSERT_OK(ResegmentSentence(TestAnalyzer(), input_sentence, "",
+                                   /*fallback_without_accents=*/false, &output,
+                                   &failed));
+  EXPECT_THAT(output, EqualsProto(R"pb()pb"));
+  EXPECT_THAT(failed, EqualsProto(R"pb(
+                sentences {
+                  tokens {
+                    surface: "Drカー"
+                    pron_parts { pron: "∅" }
+                    token_type: COMPOUND
+                    eos: true
+                    summary: "!error_compound_node:Drカー:∅"
+                  }
+                }
+              )pb"));
+}
+
+TEST(ResegmentSentenceTest, AnnotationInsertedEmptyPronStaysToken) {
+  const AnnotatedSentence input_sentence = ParseTextProtoOrDie(R"pb(
+    tokens {
+      surface: "Dr"
+      pron_parts { pron: "∅" }
+    }
+  )pb");
+  TrainingCorpus output, failed;
+  ABSL_ASSERT_OK(ResegmentSentence(TestAnalyzer(), input_sentence, "",
+                                   /*fallback_without_accents=*/false, &output,
+                                   &failed));
+  EXPECT_THAT(output, EqualsProto(R"pb(
+                sentences {
+                  tokens {
+                    surface: "Dr"
+                    pron_parts { pron: "∅" }
+                    summary: "Dr:∅"
+                  }
+                }
+              )pb"));
+  EXPECT_THAT(failed, EqualsProto(R"pb()pb"));
+}
+
 }  // namespace
 }  // namespace mecari

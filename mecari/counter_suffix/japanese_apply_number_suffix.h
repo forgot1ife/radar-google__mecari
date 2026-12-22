@@ -33,13 +33,10 @@
 #include "absl/types/span.h"
 #include "mecari/counter_suffix/suffix_word_verbalizer.h"
 #include "mecari/pron_type.h"
-#include "mecari/semiotic/japanese_number_factorization.h"
-#include "mecari/semiotic/japanese_number_verbalization.h"
 #include "mecari/semiotic/japanese_numeric_spans.h"
 #include "mecari/semiotic/japanese_semiotic_type.h"
 #include "mecari/text.h"
 #include "subako_nlp/mallocator/mallocator.h"
-#include "subako_nlp/unicode/utf8_decode.h"
 
 namespace mecari {
 
@@ -93,25 +90,20 @@ class StringAllocator {
   ::subako_nlp::MAllocatorOf<char>* allocator_;
 };
 
+// Matches standalone Kanji power nodes (十/百/千/万) that are not populated as
+// semiotic INTEGER nodes in Tenji mode, such as `2千本`, `3百本`, `1万本`, and
+// `一万本`.
 template <typename NodeT>
-bool IsKanjiNumberNode(const NodeT& node, PronType pron_type) {
+bool IsKanjiPowerNode(const NodeT& node) {
   if (node.surface().empty() || node.subnodes.size() != 1) return false;
-  absl::string_view surface = node.surface();
+  const absl::string_view surface = node.surface();
   const absl::string_view pron = node.subnodes[0].pron();
-  if (((surface == "十" && (pron == "じゅー" || pron == "じゅっ")) ||
-       (surface == "百" &&
-        (pron == "ひゃく" || pron == "びゃく" || pron == "ぴゃく" ||
-         pron == "ひゃっ" || pron == "びゃっ" || pron == "ぴゃっ"))) ||
-      (surface == "千" && (pron == "せん" || pron == "ぜん")) ||
-      (surface == "万" && (pron == "まん" || pron == "まん"))) {
-    return true;
-  }
-  const char32_t cp = subako_nlp::UnsafeConsumeFirstUtf8CodePoint(&surface);
-  if (!surface.empty()) return false;
-  const int digit = ToDigitArabicOrKanji(cp);
-  if (digit == -1) return false;
-  if (digit == 0) return pron == "ぜろ";
-  return GetNativeDigitPron(digit, pron_type).pron == pron;
+  return (surface == "十" && (pron == "じゅー" || pron == "じゅっ")) ||
+         (surface == "百" &&
+          (pron == "ひゃく" || pron == "びゃく" || pron == "ぴゃく" ||
+           pron == "ひゃっ" || pron == "びゃっ" || pron == "ぴゃっ")) ||
+         (surface == "千" && (pron == "せん" || pron == "ぜん")) ||
+         (surface == "万" && pron == "まん");
 }
 
 template <typename NodeT>
@@ -124,9 +116,10 @@ bool IsNumberNodeForSandhi(const NodeT& node, PronType pron_type) {
            node.subnodes[0].pron() == "なん")) ||
          absl::StrContains(node.surface(), "数") ||
          absl::StrContains(node.surface(), "いく") ||
-         // In Tenji mode, we do not parse Kanji numbers (e.g. 三) as semiotics,
-         // but we still want to apply sandhi to them.
-         (pron_type == PronType::kTenji && IsKanjiNumberNode(node, pron_type));
+         // In Tenji mode, myriad powers (万) and Kanji powers following Arabic
+         // digits (e.g. `2千` in `2千本`, `3百` in `3百本`) are not semiotic
+         // nodes, but we still want to apply counter sandhi after them.
+         (pron_type == PronType::kTenji && IsKanjiPowerNode(node));
 }
 
 template <typename LatticeT>
@@ -173,9 +166,10 @@ absl::StatusOr<std::size_t> GetNumDecimalFractionDigits(const Text& text,
   // For example, "10・2" is only parsed as decimal if followed by "%".
   if (num_node->end() < text.size()) ++surface_end;
 
-  const std::vector<NumericSpan> spans =
-      FindNumericSpans(text.slice(num_node->begin(), surface_end),
-                       /*allow_kanji_numbers=*/pron_type != PronType::kTenji);
+  const std::vector<NumericSpan> spans = FindNumericSpans(
+      text.slice(num_node->begin(), surface_end),
+      pron_type == PronType::kTenji ? KanjiNumbersMode::kPureSubMyriadOnly
+                                    : KanjiNumbersMode::kAll);
   for (const NumericSpan& span : spans) {
     if (span.is_decimal_frac() &&
         span.span.end <= num_node->end() - num_node->begin()) {

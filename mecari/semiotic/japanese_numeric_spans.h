@@ -93,26 +93,41 @@ struct NumericSpan {
   std::string DebugString(const TextSlice& text) const;
 };
 
+// Controls how Kanji numerals are matched by `FindNumericSpans`.
+enum class KanjiNumbersMode {
+  // Match all Kanji and mixed Arabic+Kanji numerals, including myriad powers
+  // (万/萬/億/兆/京).
+  kAll,
+  // Match pure sub-myriad Kanji numerals (digits 〇/零..九 and powers
+  // 十/拾/百/千) separately from Arabic numerals and myriad powers. Mixed
+  // Arabic+Kanji spans (such as `3千3百円` or `2.5万`) and myriad powers
+  // (`一万円` -> `[一]`) are not merged.
+  kPureSubMyriadOnly,
+  // Match Arabic numerals only; ignore Kanji digits and powers.
+  kNone,
+};
+
 std::vector<NumericSpan> FindNumericSpans(
     const TextSlice& text, const JapaneseCharacterCategories& char_categories,
-    bool allow_kanji_numbers = true);
+    KanjiNumbersMode kanji_numbers_mode = KanjiNumbersMode::kAll);
 
 inline std::vector<NumericSpan> FindNumericSpans(
     const Text& text, const JapaneseCharacterCategories& char_categories,
-    bool allow_kanji_numbers = true) {
-  return FindNumericSpans(TextSlice{text}, char_categories,
-                          allow_kanji_numbers);
+    KanjiNumbersMode kanji_numbers_mode = KanjiNumbersMode::kAll) {
+  return FindNumericSpans(TextSlice{text}, char_categories, kanji_numbers_mode);
 }
 
 inline std::vector<NumericSpan> FindNumericSpans(
-    const TextSlice& text, bool allow_kanji_numbers = true) {
+    const TextSlice& text,
+    KanjiNumbersMode kanji_numbers_mode = KanjiNumbersMode::kAll) {
   return FindNumericSpans(text, JapaneseCharacterCategories{text},
-                          allow_kanji_numbers);
+                          kanji_numbers_mode);
 }
 
 inline std::vector<NumericSpan> FindNumericSpans(
-    const Text& text, bool allow_kanji_numbers = true) {
-  return FindNumericSpans(TextSlice{text}, allow_kanji_numbers);
+    const Text& text,
+    KanjiNumbersMode kanji_numbers_mode = KanjiNumbersMode::kAll) {
+  return FindNumericSpans(TextSlice{text}, kanji_numbers_mode);
 }
 
 }  // namespace mecari

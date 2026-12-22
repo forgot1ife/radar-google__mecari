@@ -92,9 +92,13 @@ TEST_P(ArabicCardinalTest, Readings) {
   EXPECT_THAT(CardinalReadings("9"), ElementsAre("きゅー"));
   EXPECT_THAT(CardinalReadings("9", PronType::kReadings),
               ElementsAre("きゅう"));
+  EXPECT_THAT(CardinalReadings("9", PronType::kTenji), ElementsAre("きゅー"));
   EXPECT_THAT(CardinalReadings("10"), ElementsAre("じゅー"));
   EXPECT_THAT(CardinalReadings("10", PronType::kReadings),
               ElementsAre("じゅう"));
+  EXPECT_THAT(CardinalReadings("10", PronType::kTenji), ElementsAre("じゅー"));
+  EXPECT_THAT(CardinalReadings("19", PronType::kTenji),
+              ElementsAre("じゅー", "きゅー"));
   EXPECT_THAT(CardinalReadings("11"), ElementsAre("じゅー", "いち"));
   EXPECT_THAT(CardinalReadings("12"), ElementsAre("じゅー", "に"));
   EXPECT_THAT(CardinalReadings("13"), ElementsAre("じゅー", "さん"));
@@ -582,6 +586,29 @@ TEST(VerbalizeArabicDecimal, ZeroOmission) {
                   /*omit_nil_frac_part=*/true,
                   /*omit_trailing_frac_part_zeroes=*/true, PronType::kProns)),
               IsOkAndHolds(ElementsAre("さん", "てん", "いち")));
+}
+
+TEST(VerbalizeArabicDecimal, TenjiDigitNine) {
+  EXPECT_THAT(Readings(VerbalizeArabicDecimal(
+                  "1.9", "",
+                  /*omit_nil_frac_part=*/false,
+                  /*omit_trailing_frac_part_zeroes=*/false, PronType::kTenji)),
+              IsOkAndHolds(ElementsAre("いっ", "てん", "きゅー")));
+  EXPECT_THAT(Readings(VerbalizeArabicDecimal(
+                  "0.09", "",
+                  /*omit_nil_frac_part=*/false,
+                  /*omit_trailing_frac_part_zeroes=*/false, PronType::kTenji)),
+              IsOkAndHolds(ElementsAre("れい", "てん", "れい", "きゅー")));
+  EXPECT_THAT(Readings(VerbalizeArabicDecimal(
+                  "1.29", "",
+                  /*omit_nil_frac_part=*/false,
+                  /*omit_trailing_frac_part_zeroes=*/false, PronType::kTenji)),
+              IsOkAndHolds(ElementsAre("いっ", "てん", "にー", "きゅー")));
+  EXPECT_THAT(Readings(VerbalizeArabicDecimal(
+                  "1.92", "",
+                  /*omit_nil_frac_part=*/false,
+                  /*omit_trailing_frac_part_zeroes=*/false, PronType::kTenji)),
+              IsOkAndHolds(ElementsAre("いっ", "てん", "きゅー", "にー")));
 }
 
 }  // namespace

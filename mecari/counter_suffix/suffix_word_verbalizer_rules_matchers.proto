@@ -75,7 +75,7 @@ export message NumPronSuffixMatcher {
     KYUU = 9;     // きゅー, きゅう
     JYUU = 10;    // じゅー, じゅう
     HYAKU = 100;  // ひゃく, びゃく, ぴゃく
-    SEN = 101;    // せん
+    SEN = 101;    // せん, ぜん
     MAN = 102;    // まん
     ZERO = 90;    // ぜろ
     NANI = 91;    // なに (何)

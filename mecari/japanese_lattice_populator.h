@@ -46,6 +46,7 @@
 #include "mecari/mecab_mozc/mecab_context_info.h"
 #include "mecari/pron_type.h"
 #include "mecari/semiotic/japanese_ascii_verbalization.h"
+#include "mecari/semiotic/japanese_numeric_spans.h"
 #include "mecari/semiotic/japanese_populate_base_prefixed_digits.h"
 #include "mecari/semiotic/japanese_populate_dates.h"
 #include "mecari/semiotic/japanese_populate_fractions.h"
@@ -363,7 +364,9 @@ class JapaneseLatticePopulator {
   absl::Status PopulateAfterDictionary() {
     const auto numeric_spans = FindNumericSpans(
         lattice_->text(), lattice_->text_analysis().char_categories,
-        /*allow_kanji_numbers=*/resources_.pron_type != PronType::kTenji);
+        resources_.pron_type == PronType::kTenji
+            ? KanjiNumbersMode::kPureSubMyriadOnly
+            : KanjiNumbersMode::kAll);
     PopulateNumbers(numeric_spans, &semiotic_populator_);
     if (resources_.pron_type != PronType::kTenji) {
       PopulateFractions(numeric_spans, &semiotic_populator_);
