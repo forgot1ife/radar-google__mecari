@@ -19,7 +19,7 @@ module(
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
-bazel_dep(name = "rules_cc", version = "0.2.30")
+bazel_dep(name = "rules_cc", version = "0.2.31")
 bazel_dep(name = "rules_license", version = "1.0.0")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "rules_proto", version = "7.1.0")
@@ -27,7 +27,7 @@ bazel_dep(name = "re2", version = "2025-11-05.bcr.1")
 bazel_dep(name = "abseil-cpp", version = "20260817.0")
 bazel_dep(name = "gloop", version = "20261006.0")
 bazel_dep(name = "subako_nlp", version = "0.0.0")
-bazel_dep(name = "protobuf", version = "37.0")
+bazel_dep(name = "protobuf", version = "37.1")
 bazel_dep(name = "flatbuffers", version = "25.12.19.bcr.1")
 bazel_dep(name = "xxhash", version = "0.8.3.bcr.1")
 bazel_dep(name = "icu", version = "78.2.bcr.3")
@@ -75,7 +75,7 @@ single_version_override(
 # Pin abseil-cpp to a commit compatible with gloop.
 git_override(
     module_name = "abseil-cpp",
-    commit = "79ededf35892ebcfe81effc93bbbc5e334b17d62",
+    commit = "c74b5eef58a62c50fff819c69773e93ef9afd356",
     remote = "https://github.com/abseil/abseil-cpp",
 )
 
@@ -83,7 +83,7 @@ git_override(
 # WASM builds of portable gloop libraries used by the web demo.
 git_override(
     module_name = "gloop",
-    commit = "0089dbae30c17a371d33061d9c92b4e366449925",
+    commit = "ecf1492b40015f1958f4cf2f66a25ed0c64ddc4b",
     patch_strip = 1,
     patches = [
         "//ci:gloop_emscripten.patch",
@@ -94,13 +94,13 @@ git_override(
 
 git_override(
     module_name = "subako_nlp",
-    commit = "b7d9e41b217e79079931f49d140d6bac3bae1052",
+    commit = "56c1f956ba336cbff24255c93a65836b8e9fe93d",
     remote = "https://github.com/google/subako-nlp.git",
 )
 
 git_override(
     module_name = "tcmalloc",
-    commit = "3c1e19ea659fb517e82f6e45c92f33b96adc2b56",
+    commit = "5cdc16a61ceb97d4e06a4fa6f8957f8aca353684",
     patch_strip = 1,
     patches = ["//ci:tcmalloc_emscripten.patch"],
     remote = "https://github.com/google/tcmalloc",
